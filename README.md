@@ -1,5 +1,20 @@
 # Alca RNG · Campanha dos mundos
 
+## Versão para AWS
+
+A **Build 61** roda em Node.js 24 com SQLite. O código e os arquivos de deploy estão em [`aws/`](aws/).
+
+```sh
+cd aws
+npm start
+```
+
+Abra `http://localhost:4173/` para jogar. Use `npm test` na mesma pasta para executar os testes.
+
+[Instalação na EC2 e migração dos saves](aws/INSTALAR-NODE.md)
+
+## Outras versões e downloads
+
 | Versão | Arquivo |
 | --- | --- |
 | Jogo solo no navegador | [Baixar o HTML](https://github.com/swordssmanbalcateia5-sudo/nexus-namek/raw/refs/heads/main/jogar_namek.html) |
@@ -10,7 +25,7 @@
 
 As artes complementares estão em [nexus-arte-reserva.zip](https://github.com/swordssmanbalcateia5-sudo/nexus-namek/raw/refs/heads/main/nexus-arte-reserva.zip). Para restaurar a pasta de arte completa, extraia esse ZIP no mesmo local do ZIP do código.
 
-## Pacote da build atual
+## Pacote do Cloudflare Pages
 
 A pasta `public/` contém a build 57 para o Cloudflare Pages, incluindo o Worker e os assets. Para gerar o pacote a partir da raiz do repositório, compacte o conteúdo dessa pasta com `index.html` e `_worker.js` na raiz do ZIP.
 
