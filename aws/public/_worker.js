@@ -4242,7 +4242,14 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
       if(state.pending.end>cap) break;
       const battle=state.pending;
       state.pending=null;
-      entries.push(settle(state,battle));
+      const entry=settle(state,battle);
+      entries.push(entry);
+      // Depois de perder para o chefe, a progressão automática volta aos inimigos da área final por
+      // BOSS_RETRY_WINS vitórias antes de tentar de novo. Antes, todo encontro seguinte era contra o
+      // chefe: sem ouro nem XP, a equipe nunca ficava mais forte e a exploração travava.
+      if(battle.boss&&!battle.towerFloor){
+        if(entry.won)delete state.bossRetryIn;else state.bossRetryIn=BOSS_RETRY_WINS;
+      }else if(entry.won&&battle.area===2&&state.bossRetryIn>0)state.bossRetryIn--;
       state.waitDuration=waitFor(state);
       state.nextAt=battle.end+state.waitDuration;
       state.running=!state.paused;
@@ -4268,7 +4275,7 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
     if(start>cap)break;
     if(!canStart(Math.max(previous,start)))return entries;
     if(state.autoRoutes && state.completed && state.world<state.unlocked)travel(state,state.world+1);
-    state.pending=makeBattle(state,start,!!state.autoRoutes && readyForBoss(state));
+    state.pending=makeBattle(state,start,!!state.autoRoutes && readyForBoss(state) && !(state.bossRetryIn>0));
   }
   if(now>cap){
     if(state.pending){
@@ -4283,6 +4290,8 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
   return entries;
 }
 
+// Vitórias na área final exigidas antes de a progressão automática enfrentar o chefe de novo após uma derrota.
+const BOSS_RETRY_WINS=5;
 const AWAY_THRESHOLD=10*60*1000;
 const AFK_ENCOUNTER_LIMIT=2400;
 function newWindow(state,start){
@@ -4533,6 +4542,7 @@ function travel(state,index){
   const progress=state.journey[index]??{area:0,completed:false,finalWins:0,bossGoal:15+10*index};
   Object.assign(state,{bossGoal:15},progress,{world:index,streak:0});
   delete state.destination;
+  delete state.bossRetryIn;
 }
 const STAT_KEYS=['hp','attack','magic','defense','resistance','speed'];
 function unitPower(unit, leader=null){
