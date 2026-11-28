@@ -230,8 +230,11 @@ class Combate {
   }
 
   use(actor,target,type,role='principal',launch){
+    const mark=this.log.length,time=this.time;
     const used=this.cast(actor,target,type,role,launch);
-    if(used&&actor.skill)this.record('especial',actor,target,{name:actor.skill,role});
+    // O anúncio do especial entra antes dos efeitos dele no replay. Antes ele era registrado depois,
+    // e um personagem que caía no contra-ataque ao próprio especial o "usava" já caído.
+    if(used&&actor.skill)this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
     if(used&&role==='principal'&&hasTrait(actor,'The World')&&!actor.worldUsed){
       actor.worldUsed=true;this.freezeOwner=actor;this.freezeUntil=this.time+2000;
       actor.skillReady=this.time+Math.max(0,actor.skillReady-this.time)*.5;
