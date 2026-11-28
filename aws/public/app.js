@@ -10,6 +10,7 @@ import {paintTranscendentes} from './arena-fx.js';
 import * as legacyDuel from './duel-v1.js';
 import {finishDuel,collisionBonus,collisionPower,createDuel,stepDuel,bossKits,BOSS_FINISH_FX} from './duel.js';
 import {createCommunity} from './community.js';
+import {battleRewards} from './game.js';
 
 import {isUnreadableCampaign,saveKey,readCampaign,writeCampaign,packCampaign,unpackCampaign} from './save.js';
 const $ = selector=>document.querySelector(selector);
@@ -1365,15 +1366,19 @@ function drawScene(now){
   const recovering=!battle&&state.running&&state.team.length&&recoverAt>now;
   const waiting=state.team.length>0&&state.running&&!activeBattle;
   const confirming=activeBattle&&now>=activeBattle.end;
+  const preview=confirming&&community.ready()&&now<activeBattle.end+1800?battleRewards(activeBattle):null;
+  const result=finish?.entry??preview;
   const nextOnlineEncounter=confirming&&community.ready()&&state.running&&!activeBattle.boss
     ? Math.max(0,activeBattle.end+waitFor(state)-now)
     : 0;
-  $('#arena-status').textContent=finish?(finish.entry.won?'VITÓRIA':'DERROTA'):confirming?'FINALIZANDO ENCONTRO':battle?.boss?'DESAFIO DE CHEFE':battle?.elite?'ENCONTRO DE ELITE':battle?'EM COMBATE':recovering?'EM RECUPERAÇÃO':waiting?'PRÓXIMO ENCONTRO':state.team.length?'EXPLORAÇÃO PARADA':'FORMAÇÃO VAZIA';
+  $('#arena-status').textContent=result?(result.won?'VITÓRIA':'DERROTA'):confirming?'FINALIZANDO ENCONTRO':battle?.boss?'DESAFIO DE CHEFE':battle?.elite?'ENCONTRO DE ELITE':battle?'EM COMBATE':recovering?'EM RECUPERAÇÃO':waiting?'PRÓXIMO ENCONTRO':state.team.length?'EXPLORAÇÃO PARADA':'FORMAÇÃO VAZIA';
   $('#world-title').textContent=world.name;
   $('.arena').dataset.world=String(battle?.world??state.world??0);
   $('#arena-location').textContent=world.areas[battle?.area??state.area].name;
   $('#arena-time').textContent=time(confirming?nextOnlineEncounter:activeBattle?elapsed:recovering?recoverAt-now:waiting?state.nextAt-now:0);
-  $('#arena-label').textContent=finish?(finish.entry.won?`+${int.format(finish.entry.gold)} ouro · +${finish.entry.xp} XP por titular${finish.entry.reserveXp?` · +${finish.entry.reserveXp} XP entre reservas`:''}`:`Derrota contra ${battle.enemy.name}`):confirming?(nextOnlineEncounter>0?'Resultado no próximo sincronismo.':'Aguardando a confirmação do resultado.'):battle?`Enfrentando ${battle.enemy.name}`:recovering?'Aguardando a recuperação da equipe.':waiting?'O time está procurando um adversário.':state.team.length?'Exploração parada. Clique em Explorar para retomar.':'Coloque um personagem na formação para explorar.';
+  $('#arena-label').textContent=result
+    ? (result.won?`+${int.format(result.gold)} ouro · +${result.xp} XP por titular${result.reserveXp?` · +${result.reserveXp} XP entre reservas`:''}${preview?' · aguardando confirmação':''}`:`Derrota contra ${battle.enemy.name}`)
+    : confirming?(nextOnlineEncounter>0?'Resultado no próximo sincronismo.':'Aguardando a confirmação do resultado.'):battle?`Enfrentando ${battle.enemy.name}`:recovering?'Aguardando a recuperação da equipe.':waiting?'O time está procurando um adversário.':state.team.length?'Exploração parada. Clique em Explorar para retomar.':'Coloque um personagem na formação para explorar.';
   $('#fight-progress').style.width=`${battle?100*elapsed/duration:waiting?Math.max(0,Math.min(100,100*(1-(state.nextAt-now)/(state.waitDuration||waitFor(state))))):0}%`;
   const paused=isPaused();
   const toggle=$('#explore-toggle');

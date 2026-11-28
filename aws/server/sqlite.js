@@ -25,19 +25,20 @@ export function openDatabase(file){
       }
     };
   }
+  function transaction(write){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const result=write();
+      db.exec('COMMIT');
+      return result;
+    }catch(error){
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   return {
-    prepare,
-    batch(statements){
-      db.exec('BEGIN IMMEDIATE');
-      try{
-        const results=statements.map(statement=>statement.execute());
-        db.exec('COMMIT');
-        return results;
-      }catch(error){
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
+    prepare,transaction,
+    batch:statements=>transaction(()=>statements.map(statement=>statement.execute())),
     close:()=>db.close()
   };
 }

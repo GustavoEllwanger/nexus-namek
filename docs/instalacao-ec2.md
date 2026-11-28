@@ -33,3 +33,7 @@ Para o grupo do Alca RNG, comece com uma `t4g.micro` de 1 GB, Ubuntu Server 24.0
 6. Teste `/api/health` pelo domínio HTTPS, a entrada com uma conta existente e um ciclo de exploração. Para a migração definitiva, pause as gravações no Cloudflare e importe uma nova exportação em um arquivo SQLite novo antes de iniciar a produção na AWS. Faça backups do banco usando a API de backup do SQLite ou com o serviço parado.
 
 Guarde `.env`, chaves SSH, exportações do D1 e backups do SQLite fora do repositório.
+
+## Atualização da Build 61 para a Build 62
+
+A Build 62 migra o banco SQLite da versão 4 para a 5 ao iniciar. Antes da troca, pare o serviço e faça uma cópia privada do banco indicado em `ALCA_DB`, junto de eventuais arquivos `-wal` e `-shm`, e do código instalado. Preserve o `.env` de produção ao copiar a nova versão. Após reiniciar o serviço, confira se `/api/health` informa `nexus-namek-62` e teste uma conta existente. Para voltar à Build 61, restaure também o banco anterior à migração.

@@ -7,6 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
+import worker from '../public/_worker.js';
+import {makeBattle} from '../public/game.js';
+import {openDatabase} from '../server/sqlite.js';
 
 async function freePort(){
   const server=createServer();
@@ -32,7 +35,7 @@ async function start(database){
       const health=await fetch(origin+'/api/health').catch(()=>null);
       if(health){
         assert.equal(health.status,200);
-        assert.equal((await health.json()).build,'nexus-namek-61');
+        assert.equal((await health.json()).build,'nexus-namek-62');
         return {origin,stop};
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -69,6 +72,13 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     await server.stop();
     server=null;
     const database=new DatabaseSync(initial);
+    database.exec('UPDATE nexus_schema_version SET version=4; INSERT INTO nexus_discoveries(tier) VALUES(9);');
+    for(const [index,event] of ['INSERT','UPDATE OF game'].entries()){
+      database.exec(`CREATE TRIGGER nexus_issue_${index} AFTER ${event} ON nexus_players
+        WHEN json_extract(NEW.game,'$.issuance.revision')=(SELECT revision+1 FROM nexus_serials WHERE id=1)
+        BEGIN UPDATE nexus_serials SET revision=revision+1,counts=json_patch(counts,json_extract(NEW.game,'$.issuance.counts')) WHERE id=1; END`);
+    }
+    const originalSerials=database.prepare('SELECT counts FROM nexus_serials WHERE id=1').get().counts;
     const quote=value=>value===null?'NULL':typeof value==='number'?String(value):"'"+value.replaceAll("'","''")+"'";
     const schema=database.prepare('SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE ? ORDER BY rowid').all('sqlite_%');
     const tables=schema.filter(r=>r.type==='table');
@@ -79,10 +89,66 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     database.close();
     execFileSync(process.execPath,['server/import-d1.js',dump,target]);
     server=await start(target);
+    const migrated=new DatabaseSync(target,{readOnly:true});
+    try{
+      assert.equal(migrated.prepare('SELECT version FROM nexus_schema_version WHERE id=1').get().version,5);
+      assert.equal(migrated.prepare("SELECT count(*) AS total FROM sqlite_schema WHERE name IN ('nexus_issue_0','nexus_issue_1')").get().total,0);
+      assert.equal(migrated.prepare('SELECT counts FROM nexus_serials WHERE id=1').get().counts,originalSerials);
+    }finally{migrated.close();}
+    assert.deepEqual(await (await fetch(server.origin+'/api/discoveries')).json(),{singular:true});
     const resumed=await post('/api/game',{visible:true,checkpoints:true},token);
     assert.equal(resumed.status,200);
     const resumedData=await resumed.json();
     assert.equal(resumedData.player.id,player.id);
     assert.equal(resumedData.state.collection.length,4);
   }finally{if(server)await server.stop();await rm(dir,{recursive:true,force:true});}
+});
+
+test('recuperação recusa cliente antigo sem gravar e atualiza o ranking só no final',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  const origin='https://alca.test';
+  const post=(path,body,token)=>worker.fetch(new Request(origin+path,{
+    method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    body:JSON.stringify(body),
+  }),{NEXUS_DB:db});
+  const registration=await post('/api/community/account',{name:'Teste de recuperação'});
+  assert.equal(registration.status,201);
+  const {token,player}=await registration.json();
+  const row=()=>db.prepare('SELECT game,revision,play_ms,last_seen,rare_units FROM nexus_players WHERE id=?').bind(player.id).first();
+  const state=JSON.parse(row().game);
+  state.clock=Date.now()-2*3600000;
+  state.pending=makeBattle(state,state.clock);
+  state.pending.recruit={id:'dio-over-heaven',shiny:false,trait:null,oddsBasis:'recruitable',odds:100000};
+  state.pending.result={winner:0,reason:'eliminação',events:[]};
+  db.prepare('UPDATE nexus_players SET game=?,last_seen=? WHERE id=?').bind(JSON.stringify(state),Date.now()-10000,player.id).run();
+
+  const before=row();
+  const serials=()=>db.prepare('SELECT counts FROM nexus_serials WHERE id=1').first().counts;
+  const originalCounts=serials();
+  const outdated=await post('/api/game',{visible:true},token);
+  assert.equal(outdated.status,409);
+  assert.equal((await outdated.json()).code,'CLIENT_UPDATE_REQUIRED');
+  assert.deepEqual(row(),before);
+  assert.equal(serials(),originalCounts);
+
+  const sync=()=>post('/api/game',{visible:true,checkpoints:true},token);
+  let response=await sync();
+  assert.equal(response.status,200);
+  let progress=await response.json();
+  assert.equal(progress.catchingUp,true);
+  assert.equal(row().last_seen,before.last_seen);
+  assert.equal(row().rare_units,before.rare_units);
+  assert.equal(row().play_ms,0);
+  for(let batch=0;progress.catchingUp&&batch<200;batch++){
+    response=await sync();
+    assert.equal(response.status,200);
+    progress=await response.json();
+  }
+
+  assert.ok(progress.state);
+  assert.equal(row().play_ms,0);
+  assert.ok(row().last_seen>before.last_seen);
+  assert.ok(JSON.parse(row().rare_units).some(unit=>unit.id==='dio-over-heaven'&&unit.serial===1));
 });

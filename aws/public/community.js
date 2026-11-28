@@ -99,7 +99,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
         const reference=[data?.code,data?.ray??response.headers.get('CF-Ray')].filter(Boolean).join(' · ');
         const error=new Error((data?.error??'O servidor do Alca RNG respondeu com HTTP '+response.status+'.')+(reference?' Referência: '+reference:''));
         error.status=response.status;
-        if(path==='/game'&&[502,503,504].includes(response.status))conservativeRecoveryUntil=Date.now()+120000;
+        if(path==='/game'&&[502,503,504].includes(response.status))conservativeRecoveryUntil=Date.now()+30000;
         if(path==='/game'&&([429,502,503,504].includes(response.status)||data?.code==='SYNC_CONTENTION'))deferSync(error,response.headers.get('Retry-After'));
         throw error;
       }
@@ -112,7 +112,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
         const connectionError=new Error(controller.signal.aborted?'O servidor demorou para responder. Tente novamente.':
           'O navegador não conseguiu acessar o servidor do Alca RNG. Verifique a conexão.');
         if(path==='/game'){
-          if(controller.signal.aborted)conservativeRecoveryUntil=Date.now()+120000;
+          if(controller.signal.aborted)conservativeRecoveryUntil=Date.now()+30000;
           deferSync(connectionError);
         }
         throw connectionError;
@@ -123,24 +123,28 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
   async function synchronize(body,access){
     const current=generation;
     const observedAt=Number.isFinite(body.observationAge)?Date.now()-body.observationAge:null;
-    let processed=0;
-    while(current===generation){
-      const data=await request('/game',{...body,checkpoints:true,
-        conservativeRecovery:Date.now()<conservativeRecoveryUntil,
-        observationAge:observedAt===null?null:Date.now()-observedAt},access);
-      if(!data.catchingUp)return data;
-      if(Number.isFinite(data.processed))processed+=data.processed;
-      const message=document.querySelector('#account-message');
-      if(message)message.textContent=processed
-        ?'Recuperando progresso offline… '+number.format(processed)+' encontros processados.'
-        :'Recuperando progresso offline…';
-      await new Promise(resolve=>setTimeout(resolve,150+Math.random()*200));
-    }
-    return null;
+    const run=async()=>{
+      let processed=0;
+      while(current===generation){
+        const data=await request('/game',{...body,checkpoints:true,visible:!document.hidden,
+          conservativeRecovery:Date.now()<conservativeRecoveryUntil,
+          observationAge:observedAt===null?null:Date.now()-observedAt},access);
+        if(current!==generation)return null;
+        if(!data.catchingUp)return data;
+        if(Number.isFinite(data.processed))processed+=data.processed;
+        const message=document.querySelector('#account-message');
+        if(message)message.textContent=processed
+          ?'Recuperando progresso offline… '+number.format(processed)+' encontros processados.'
+          :'Recuperando progresso offline…';
+        await new Promise(resolve=>setTimeout(resolve,150+Math.random()*200));
+      }
+      return null;
+    };
+    return navigator.locks?navigator.locks.request('nexus.online.sync',run):run();
   }
   async function game(action,observationAge){
     const access=token;
-    const data=await synchronize({action,visible:!document.hidden,observationAge},access);
+    const data=await synchronize({action,observationAge},access);
     if(!data||access!==token)return null;
     me=data.player;
     return data;
@@ -157,7 +161,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     render();
   }
   async function signIn(access){
-    const data=await synchronize({visible:!document.hidden,observationAge:document.hidden?null:0},access);
+    const data=await synchronize({observationAge:document.hidden?null:0},access);
     if(!data)return;
     me=data.player;
     setToken(access);

@@ -997,8 +997,15 @@ function saleMatches(saved,unit,collection){
   return true;
 }
 
+export function battleRewards(battle){
+  const won=battle.result.winner===0&&battle.result.reason==='eliminação';
+  const xp=won?Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0))):0;
+  const gold=won?(battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))))):0;
+  return {won,gold,xp};
+}
+
 function settle(state,battle){
-  const entry={won:battle.result.winner===0&&battle.result.reason==='eliminação',gold:0,xp:0,reserveXp:0,teamXp:0,recruit:null,boss:battle.boss,label:battle.enemy.name,end:battle.end};
+  const entry={...battleRewards(battle),reserveXp:0,teamXp:0,recruit:null,boss:battle.boss,label:battle.enemy.name,end:battle.end};
   const fallen=battle.result.events.filter(e=>e.type==='cai'&&e.actor.startsWith('0:'));
   if(fallen.length){
     state.recovery??={};
@@ -1012,8 +1019,6 @@ function settle(state,battle){
   if(entry.won){
     state.wins++;state.streak=0;
     if(battle.area===2&&!battle.boss) state.finalWins++;
-    entry.xp=Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0)));
-    entry.gold=battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))));
     if(battle.towerFloor && battle.towerFloor===(state.towerCleared??0)+1){
       state.towerCleared=battle.towerFloor;
       state.traitItems=(state.traitItems??0)+towerPrize(battle.towerFloor);

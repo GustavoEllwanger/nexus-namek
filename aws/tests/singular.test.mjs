@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import worker from '../public/_worker.js';
+import {openDatabase} from '../server/sqlite.js';
 import {createDuel,stepDuel} from '../public/duel.js';
 import {CHARACTERS,fighter,fresh,makeBattle,spriteFor} from '../public/game.js';
 
@@ -26,19 +26,10 @@ test('os três Singulares entram na Arena com arte e habilidades de campo e banc
   }
 });
 
-test('uma derrota mantém o segredo e a primeira captura revela a raridade para todos',async()=>{
-  const conn=new DatabaseSync(':memory:');
-  const statement=(sql,params=[])=>({
-    bind:(...params)=>statement(sql,params),
-    first:async()=>conn.prepare(sql).get(...params)??null,
-    run:async()=>({meta:conn.prepare(sql).run(...params)}),
-    all:async()=>({results:conn.prepare(sql).all(...params)}),
-  });
-  const env={NEXUS_DB:{prepare:statement,async batch(statements){
-    conn.exec('BEGIN');
-    try{const responses=[];for(const s of statements)responses.push(await s.all());conn.exec('COMMIT');return responses;}
-    catch(error){conn.exec('ROLLBACK');throw error;}
-  }}};
+test('uma derrota mantém o segredo e capturas simultâneas revelam a raridade com seriais distintos',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  const env={NEXUS_DB:db};
   const request=async(path,body,token)=>{
     const res=await worker.fetch(new Request('https://alca.test'+path,body===undefined?{}:{
       method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)
@@ -47,24 +38,32 @@ test('uma derrota mantém o segredo e a primeira captura revela a raridade para 
   };
   assert.deepEqual(await request('/api/discoveries'),[200,{singular:false}]);
   const [registered,account]=await request('/api/community/account',{name:'Teste Singular'});
+  const [registeredPeer,peer]=await request('/api/community/account',{name:'Outro Singular'});
   assert.equal(registered,201);
+  assert.equal(registeredPeer,201);
   const now=Date.now();
   const state=fresh(now-500,7);
   state.pending=makeBattle(state,now-200);
   state.pending.end=now-1;
   state.pending.recruit={id:ids[0],shiny:false,trait:null,oddsBasis:'recruitable',odds:100000};
   state.pending.result={winner:1,reason:'eliminação',events:[]};
-  const seedBattle=()=>conn.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(state),account.player.id);
+  const seedBattle=(id=account.player.id)=>db.prepare('UPDATE nexus_players SET game=? WHERE id=?').bind(JSON.stringify(state),id).run();
   seedBattle();
   assert.equal((await request('/api/game',{},account.token))[0],200);
   assert.deepEqual(await request('/api/discoveries'),[200,{singular:false}]);
   state.pending.result.winner=0;
   seedBattle();
-  const [status,synced]=await request('/api/game',{},account.token);
+  seedBattle(peer.player.id);
+  const [[status,synced],[peerStatus,peerSynced]]=await Promise.all([
+    request('/api/game',{},account.token),request('/api/game',{},peer.token)
+  ]);
   assert.equal(status,200);
-  assert.ok(synced.state.collection.some(unit=>unit.id===ids[0]));
+  assert.equal(peerStatus,200);
+  const recruited=synced.state.collection.find(unit=>unit.id===ids[0]);
+  const peerRecruited=peerSynced.state.collection.find(unit=>unit.id===ids[0]);
+  assert.deepEqual([recruited.serial,peerRecruited.serial].sort((a,b)=>a-b),[1,2]);
   assert.deepEqual(await request('/api/discoveries'),[200,{singular:true}]);
-  const [sold]=await request('/api/game',{action:{type:'sell',uid:synced.state.collection.find(unit=>unit.id===ids[0]).uid}},account.token);
+  const [sold]=await request('/api/game',{action:{type:'sell',uid:recruited.uid}},account.token);
   assert.equal(sold,200);
   assert.deepEqual(await request('/api/discoveries'),[200,{singular:true}]);
 });

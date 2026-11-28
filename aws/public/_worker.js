@@ -1,6 +1,3 @@
-const serials=(()=>{
-
-
 // Reserve the old per-account numbering ranges once, including gaps left by sales.
 function serialSchema(players,hasRanks){
   const kind="json_extract(u.value,'$.id') || CASE WHEN json_extract(u.value,'$.shiny') THEN '-shiny' ELSE '' END";
@@ -22,26 +19,22 @@ function serialSchema(players,hasRanks){
      ), limits AS (SELECT owner,kind,max(n) amount,created FROM source GROUP BY owner,kind)
      SELECT owner,kind,coalesce(sum(amount) OVER(PARTITION BY kind ORDER BY created,owner ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0),amount FROM limits`,
     `UPDATE ${players} AS p SET game=json_set(game,'$.collection',json(${array("p.game,'$.collection'")}),'$.log',json((SELECT json_group_array(json(${entry})) FROM json_each(p.game,'$.log') u)))${hasRanks?`,top_units=${array('p.top_units')},rare_units=${array('p.rare_units')}`:''} WHERE NOT EXISTS(SELECT 1 FROM nexus_serials)`,
-    "INSERT OR IGNORE INTO nexus_serials SELECT 1,0,json_group_object(kind,n) FROM (SELECT kind,sum(amount) n FROM nexus_legacy_ranges GROUP BY kind)",
-    ...['INSERT','UPDATE OF game'].map((event,i)=>`CREATE TRIGGER IF NOT EXISTS nexus_issue_${i} AFTER ${event} ON ${players}
-      WHEN json_extract(NEW.game,'$.issuance.revision')=(SELECT revision+1 FROM nexus_serials WHERE id=1)
-      BEGIN UPDATE nexus_serials SET revision=revision+1,counts=json_patch(counts,json_extract(NEW.game,'$.issuance.counts')) WHERE id=1; END`)
+    "INSERT OR IGNORE INTO nexus_serials SELECT 1,0,json_group_object(kind,n) FROM (SELECT kind,sum(amount) n FROM nexus_legacy_ranges GROUP BY kind)"
   ];
 }
-function issueSerials(state,units,counter){
-  delete state.issuance;
+function allocateSerials(db,units){
   if(!units.length)return;
-  const previous=JSON.parse(counter.counts),counts={};
-  for(const unit of units){
-    const key=unit.id+(unit.shiny?'-shiny':'');
-    unit.serial=counts[key]=(counts[key]??previous[key]??0)+1;
-  }
-  state.issuance={revision:counter.revision+1,counts};
+  const kind=unit=>unit.id+(unit.shiny?'-shiny':'');
+  const amounts=Object.create(null);
+  for(const unit of units)amounts[kind(unit)]=(amounts[kind(unit)]??0)+1;
+  const reservation=db.prepare(`UPDATE nexus_serials SET revision=revision+1,counts=json_patch(counts,
+    (SELECT json_group_object(n.key,coalesce(json_extract(counts,'$."'||n.key||'"'),0)+n.value) FROM json_each(?) n))
+    WHERE id=1 RETURNING counts`).bind(JSON.stringify(amounts)).first();
+  if(!reservation)reject(503,'O contador de seriais está indisponível.','SERIALS_UNAVAILABLE');
+  const counts=JSON.parse(reservation.counts);
+  for(const key of Object.keys(amounts))counts[key]-=amounts[key];
+  for(const unit of units)unit.serial=++counts[kind(unit)];
 }
-
-
-return {serialSchema,issueSerials};
-})();
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
@@ -5011,7 +5004,6 @@ function applyGameAction(state,action,now){
 }
 return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
 })();
-const {serialSchema,issueSerials} =serials;
 const {advance,advanceWithPresence,applyGameAction,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims} =game;
 const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
 
@@ -5019,7 +5011,7 @@ class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-61';
+const BUILD='nexus-namek-62';
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
 const invalidateRankings=db=>rankingsCache.delete(db);
@@ -5101,7 +5093,7 @@ const schemas=[
   END`
 ];
 const initialized=new WeakSet();
-const SCHEMA_VERSION=4;
+const SCHEMA_VERSION=5;
 const discoverySchema=[
   'CREATE TABLE IF NOT EXISTS nexus_discoveries(tier INTEGER PRIMARY KEY)',
   `CREATE TRIGGER IF NOT EXISTS nexus_singular_discovery AFTER UPDATE OF game ON nexus_players
@@ -5121,6 +5113,8 @@ async function initialize(db){
   if(!schema||schema.version<SCHEMA_VERSION){
     const previous=(schema?.version??0)<3?[...schemas,...serialSchema('nexus_players',true)]:[];
     const migration=[...previous,...discoverySchema,
+      'DROP TRIGGER IF EXISTS nexus_issue_0',
+      'DROP TRIGGER IF EXISTS nexus_issue_1',
       'CREATE TABLE IF NOT EXISTS nexus_schema_version(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)',
       'INSERT INTO nexus_schema_version(id,version) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET version=max(version,excluded.version)'];
     await db.batch(migration.map((sql,i)=>i===migration.length-1?db.prepare(sql).bind(SCHEMA_VERSION):db.prepare(sql)));
@@ -5154,19 +5148,21 @@ async function register(db,input,request){
   const state=fresh(now,hex(random(32)));
   const tokenHash=await hash(token);
   const id=crypto.randomUUID();
-  for(let attempt=0;attempt<3;attempt++){
-    const counter=await db.prepare('SELECT * FROM nexus_serials WHERE id=1').first();
-    issueSerials(state,state.collection,counter);
-    const ranks=rankedUnits(state.collection,dexMastery(state));
-    const code=hex(random(5)).toUpperCase();
-    const inserted=await db.prepare(`INSERT INTO nexus_players(id,code,token_hash,name,game,appearance,reg_key,power,top_units,rare_units)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT revision FROM nexus_serials WHERE id=1)=? AND (SELECT count(*) FROM nexus_players WHERE reg_key=?)<20
-      ON CONFLICT(code) DO NOTHING RETURNING id`).bind(id,code,tokenHash,name,JSON.stringify(state),JSON.stringify(DEFAULT_PROFILE),regKey,...ranks,counter.revision,regKey).first();
-    if(inserted){invalidateRankings(db);return {token,player:{id,name,code}};}
-    const count=await db.prepare('SELECT count(*) AS n FROM nexus_players WHERE reg_key=?').bind(regKey).first();
+  const code=db.transaction(()=>{
+    const count=db.prepare('SELECT count(*) AS n FROM nexus_players WHERE reg_key=?').bind(regKey).first();
     if(count.n>=20)reject(429,'Limite temporário de criação de contas atingido.');
-  }
-  reject(503,'Tente criar o perfil novamente.','REGISTRATION_CONTENTION');
+    allocateSerials(db,state.collection);
+    const ranks=rankedUnits(state.collection,dexMastery(state));
+    const insert=db.prepare(`INSERT INTO nexus_players(id,code,token_hash,name,game,appearance,reg_key,power,top_units,rare_units)
+      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING RETURNING id`);
+    for(let attempt=0;attempt<3;attempt++){
+      const candidate=hex(random(5)).toUpperCase();
+      if(insert.bind(id,candidate,tokenHash,name,JSON.stringify(state),JSON.stringify(DEFAULT_PROFILE),regKey,...ranks).first())return candidate;
+    }
+    reject(503,'Tente criar o perfil novamente.','REGISTRATION_CONTENTION');
+  });
+  invalidateRankings(db);
+  return {token,player:{id,name,code}};
 }
 async function rotateToken(db,id){
   const token=makeToken();
@@ -5262,11 +5258,14 @@ async function sync(db,id,body){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
   const previousCollection=JSON.stringify(state.collection);
+  const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
   const seen=Number.isFinite(age)&&age>=0?now-age:null;
   const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true),exhausted:false};
   const entries=advanceWithPresence(state,now,seen,budget);
   const partial=budget.exhausted;
+  if(partial&&body.checkpoints!==true)
+    reject(409,'Atualize a página para continuar a recuperação da campanha.','CLIENT_UPDATE_REQUIRED');
   const last=entries.at(-1);
   const finished=previous&&last?.end===previous.end?{battle:previous,entry:last}:null;
   if(!partial&&body.action?.type==='autoFormation'&&!Array.isArray(body.action.team))
@@ -5276,19 +5275,33 @@ async function sync(db,id,body){
     state.ballRun.worldBossWeek=weeklyCycle(now).week;
   if(changed)entries.push(...advance(state,now));
   const units=entries.map(e=>e.recruit||e.sold).filter(Boolean);
-  const counter=units.length?await db.prepare('SELECT * FROM nexus_serials WHERE id=1').first():null;
-  issueSerials(state,units,counter);
+  delete state.issuance;
   const delta=now-(row.last_seen??now);
-  const played=delta>0&&delta<=30000?delta:0;
-  const ranks=JSON.stringify(state.collection)===previousCollection?[]:rankedUnits(state.collection,dexMastery(state));
-  const rankFields=ranks.length?'power=?,top_units=?,rare_units=?,':'';
-  const result=await db.prepare(`UPDATE nexus_players SET game=?,play_ms=play_ms+?,last_seen=?,
-    ${rankFields}revision=revision+1 WHERE id=? AND revision=? AND (? IS NULL OR (SELECT revision FROM nexus_serials WHERE id=1)=?)`)
-    .bind(JSON.stringify(state),played,body.visible===true?now:null,...ranks,id,row.revision,counter?.revision??null,counter?.revision??null).run();
-  if(!result.meta.changes)reject(409,'A campanha está sendo atualizada. Tente novamente.','SYNC_CONTENTION');
-  if(changed||entries.length)invalidateRankings(db);
+  const played=!partial&&!state.recoveringOffline&&delta>0&&delta<=30000?delta:0;
+  const lastSeen=partial?row.last_seen:body.visible===true?now:null;
+  const ranksChanged=state.ranksStale||JSON.stringify(state.collection)!==previousCollection||JSON.stringify(state.dex)!==previousDex;
   if(partial){
-    if(body.checkpoints!==true)reject(409,'Atualize a página para continuar a recuperação da campanha.','CLIENT_UPDATE_REQUIRED');
+    state.recoveringOffline=true;
+    if(ranksChanged)state.ranksStale=true;
+  }else{
+    delete state.recoveringOffline;
+    delete state.ranksStale;
+  }
+  const refreshRanks=!partial&&ranksChanged;
+  const save=()=>{
+    allocateSerials(db,units);
+    const ranks=refreshRanks?rankedUnits(state.collection,dexMastery(state)):[];
+    const rankFields=refreshRanks?'power=?,top_units=?,rare_units=?,':'';
+    const result=db.prepare(`UPDATE nexus_players SET game=?,play_ms=play_ms+?,last_seen=?,
+      ${rankFields}revision=revision+1 WHERE id=? AND revision=?`)
+      .bind(JSON.stringify(state),played,lastSeen,...ranks,id,row.revision).run();
+    if(!result.meta.changes)reject(409,'A campanha está sendo atualizada. Tente novamente.','SYNC_CONTENTION');
+  };
+  // Só os saves com seriais novos precisam agrupar mais de uma operação.
+  if(units.length)db.transaction(save);
+  else save();
+  if(refreshRanks||changed||(state.towerCleared??0)!==previousTower)invalidateRankings(db);
+  if(partial){
     const awayLimit=(state.awayWindow?.start??state.clock)+12*3600000;
     return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock)};
   }
