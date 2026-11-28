@@ -23,7 +23,9 @@ const env={NEXUS_DB:db,
   GOOGLE_CLIENT_ID:process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET:process.env.GOOGLE_CLIENT_SECRET,
   DISCORD_CLIENT_ID:process.env.DISCORD_CLIENT_ID,
-  DISCORD_CLIENT_SECRET:process.env.DISCORD_CLIENT_SECRET};
+  DISCORD_CLIENT_SECRET:process.env.DISCORD_CLIENT_SECRET,
+  // Encontros por lote na recuperação offline (12 h ≈ 1.500 a 2.400 encontros).
+  RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH||'300'};
 const defaultHeaderBlock=(await readFile(resolve(publicDir,'_headers'),'utf8'))
   .split(/\r?\n\//,1)[0].split(/\r?\n/).slice(1);
 const securityHeaders=Object.fromEntries(defaultHeaderBlock.filter(line=>line.trim()).map(line=>{
