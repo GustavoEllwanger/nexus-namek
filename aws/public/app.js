@@ -49,6 +49,8 @@ let transactionQueue=Promise.resolve();
 let queuedSync=null;
 const ONLINE_SYNC_MIN_MS=8000;
 const ONLINE_HEARTBEAT_MS=24000+Math.random()*1000;
+// Intervalo mínimo quando uma luta nova deve começar agora (ex.: fim da recuperação da equipe).
+const ONLINE_START_MIN_MS=1500;
 let lastOnlineSyncAt=-Infinity;
 let publicUnit=null, profileUid=null, profileOpener=null, profileContent='';
 let serverOffset=0;
@@ -1674,8 +1676,11 @@ setInterval(()=>{
     ? state.pending.end+(batchNextEncounter?waitFor(state):0)<=now
     : state.team.length>0&&state.running&&Math.max(state.nextAt,Math.min(...state.team.map(uid=>readyAt(state,uid))))<=now;
   const sinceOnlineSync=performance.now()-lastOnlineSyncAt;
+  // A luta seguinte começa no servidor quando a equipe termina de se recuperar. Esperar os 8 s
+  // mínimos fazia lutas curtas (1,2 a 6 s) aparecerem pela metade ou já encerradas.
+  const minOnlineGap=!state.pending&&encounterDue?ONLINE_START_MIN_MS:ONLINE_SYNC_MIN_MS;
   const syncDue=community.ready()
-    ? sinceOnlineSync>=ONLINE_SYNC_MIN_MS&&(encounterDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
+    ? sinceOnlineSync>=minOnlineGap&&(encounterDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
     : encounterDue||Date.now()-saveTick>12000;
   if(!busy&&community.syncAvailable()&&syncDue){
     saveTick=Date.now();void transaction(null,now-state.clock>45000).then(()=>{
