@@ -1053,7 +1053,9 @@ function settle(state,battle){
     }
   }else{
     state.losses++;
-    if(!battle.boss && ++state.streak>=3){if(state.area>0)state.area--;state.streak=0;}
+    // Só a progressão automática recua de área após 3 derrotas seguidas. A rota escolhida pelo
+    // jogador fica fixa: antes ela também recuava e, sem a progressão automática, nunca voltava.
+    if(!battle.boss && state.autoRoutes && ++state.streak>=3){if(state.area>0)state.area--;state.streak=0;}
   }
   state.log=[entry,...state.log].slice(0,25);
   return entry;
