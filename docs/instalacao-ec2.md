@@ -37,3 +37,5 @@ Guarde `.env`, chaves SSH, exportações do D1 e backups do SQLite fora do repos
 ## Atualização da Build 61 para a Build 62
 
 A Build 62 migra o banco SQLite da versão 4 para a 5 ao iniciar. Antes da troca, pare o serviço e faça uma cópia privada do banco indicado em `ALCA_DB`, junto de eventuais arquivos `-wal` e `-shm`, e do código instalado. Preserve o `.env` de produção ao copiar a nova versão. Após reiniciar o serviço, confira se `/api/health` informa `nexus-namek-62` e teste uma conta existente. Para voltar à Build 61, restaure também o banco anterior à migração.
+
+Na EC2 de 1 GB, deixe `ALCA_RECOVERY_BATCH` sem valor para manter o tamanho de lote adaptado ao tamanho da coleção. Ao medir a carga em um teste com vários jogadores voltando do AFK, você pode configurar um limite de até 300 encontros por lote. O modo conservador e a sincronização de progresso recente continuam usando lotes de seis.

@@ -5249,19 +5249,21 @@ async function authenticate(db,request){
   if(!row)reject(401,'Código de acesso inválido.');
   return row.id;
 }
-function recoveryBatchSize(state,now,conservative){
+function recoveryBatchSize(state,now,conservative,configured){
   if(conservative||now-state.clock<=30000)return 6;
+  const limit=Number(configured);
+  if(Number.isInteger(limit)&&limit>0)return Math.min(limit,300);
   const size=state.collection.length;
   return size<=250?18:size<=750?12:6;
 }
-async function sync(db,id,body){
+async function sync(db,id,body,recoveryBatch){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
   const previousCollection=JSON.stringify(state.collection);
   const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
   const seen=Number.isFinite(age)&&age>=0?now-age:null;
-  const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true),exhausted:false};
+  const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true,recoveryBatch),exhausted:false};
   const entries=advanceWithPresence(state,now,seen,budget);
   const partial=budget.exhausted;
   if(partial&&body.checkpoints!==true)
@@ -5638,7 +5640,7 @@ export default {
         if(path==='/api/community/arena-season-claim')return json(await claimArenaSeason(db,id));
         if(path==='/api/community/world-boss/claim')return json(await claimWorldBoss(db,id));
         if(path==='/api/community/ranked')return json(await rankedMatch(db,id,body));
-        if(path==='/api/game')return json(await sync(db,id,body));
+        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH));
         if(path==='/api/community/profile'){
           let patch;
           const owner=await db.prepare('SELECT code FROM nexus_players WHERE id=?').bind(id).first();

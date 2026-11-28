@@ -108,11 +108,11 @@ test('recuperação recusa cliente antigo sem gravar e atualiza o ranking só no
   const db=openDatabase(':memory:');
   t.after(()=>db.close());
   const origin='https://alca.test';
-  const post=(path,body,token)=>worker.fetch(new Request(origin+path,{
+  const post=(path,body,token,recoveryBatch)=>worker.fetch(new Request(origin+path,{
     method:'POST',
     headers:{Origin:origin,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
     body:JSON.stringify(body),
-  }),{NEXUS_DB:db});
+  }),{NEXUS_DB:db,RECOVERY_BATCH:recoveryBatch});
   const registration=await post('/api/community/account',{name:'Teste de recuperação'});
   assert.equal(registration.status,201);
   const {token,player}=await registration.json();
@@ -141,6 +141,17 @@ test('recuperação recusa cliente antigo sem gravar e atualiza o ranking só no
   assert.equal(row().last_seen,before.last_seen);
   assert.equal(row().rare_units,before.rare_units);
   assert.equal(row().play_ms,0);
+  assert.ok(progress.processed<=19);
+  response=await post('/api/game',{visible:true,checkpoints:true},token,'40');
+  assert.equal(response.status,200);
+  progress=await response.json();
+  assert.equal(progress.catchingUp,true);
+  assert.ok(progress.processed>=40&&progress.processed<=41);
+  response=await post('/api/game',{visible:true,checkpoints:true,conservativeRecovery:true},token,'300');
+  assert.equal(response.status,200);
+  progress=await response.json();
+  assert.equal(progress.catchingUp,true);
+  assert.ok(progress.processed<=7);
   for(let batch=0;progress.catchingUp&&batch<200;batch++){
     response=await sync();
     assert.equal(response.status,200);

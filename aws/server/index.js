@@ -20,6 +20,7 @@ const databasePath=resolve(process.env.ALCA_DB||resolve(source,'../data/alca.sql
 if(databasePath===publicDir||databasePath.startsWith(publicDir+sep))throw Error('O arquivo SQLite deve ficar fora de public/.');
 const db=openDatabase(databasePath);
 const env={NEXUS_DB:db,
+  RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,
   GOOGLE_CLIENT_ID:process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET:process.env.GOOGLE_CLIENT_SECRET,
   DISCORD_CLIENT_ID:process.env.DISCORD_CLIENT_ID,
