@@ -35,7 +35,7 @@ async function start(database){
       const health=await fetch(origin+'/api/health').catch(()=>null);
       if(health){
         assert.equal(health.status,200);
-        assert.equal((await health.json()).build,'nexus-namek-62');
+        assert.equal((await health.json()).build,'nexus-namek-63');
         return {origin,stop};
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -53,7 +53,10 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     const post=(path,body,token)=>fetch(server.origin+path,{
       method:'POST',headers:{'Content-Type':'application/json',Origin:server.origin,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),
     });
-    assert.match(await (await fetch(server.origin)).text(),/<title>Alca RNG/);
+    const html=await (await fetch(server.origin)).text();
+    assert.match(html,/<title>Alca RNG/);
+    assert.match(html,/name="nexus-build" content="nexus-namek-63"/);
+    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-63'/);
     assert.equal((await fetch(server.origin+'/_worker.js')).status,404);
     assert.equal((await post('/api/game',{})).status,401);
     assert.equal((await post('/api/game',{overflow:'x'.repeat(110*1024)})).status,413);
@@ -102,6 +105,29 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     assert.equal(resumedData.player.id,player.id);
     assert.equal(resumedData.state.collection.length,4);
   }finally{if(server)await server.stop();await rm(dir,{recursive:true,force:true});}
+});
+
+test('somente uma observação recente abre uma nova janela AFK',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  const post=(path,body,token)=>worker.fetch(new Request('https://alca.test'+path,{
+    method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),
+  }),{NEXUS_DB:db});
+  const registration=await post('/api/community/account',{name:'Teste de presença'});
+  assert.equal(registration.status,201);
+  const {token,player}=await registration.json();
+  const state=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').bind(player.id).first().game);
+  const start=Date.now()-60000;
+  state.awayWindow={start,encounters:0,wins:0,gold:0,teamXp:0,reserveXp:0,recruitUids:[]};
+  db.prepare('UPDATE nexus_players SET game=? WHERE id=?').bind(JSON.stringify(state),player.id).run();
+
+  const sync=async observationAge=>{
+    const res=await post('/api/game',{visible:true,checkpoints:true,observationAge},token);
+    assert.equal(res.status,200);
+    return (await res.json()).state.awayWindow.start;
+  };
+  assert.equal(await sync(40000),start);
+  assert.ok(await sync(0)>start);
 });
 
 test('recuperação recusa cliente antigo sem gravar e atualiza o ranking só no final',async t=>{

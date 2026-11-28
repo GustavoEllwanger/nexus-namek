@@ -5026,7 +5026,8 @@ class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-62';
+const BUILD='nexus-namek-63';
+const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
 const invalidateRankings=db=>rankingsCache.delete(db);
@@ -5277,7 +5278,7 @@ async function sync(db,id,body,recoveryBatch){
   const previousCollection=JSON.stringify(state.collection);
   const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
-  const seen=Number.isFinite(age)&&age>=0?now-age:null;
+  const seen=Number.isFinite(age)&&age>=0&&age<=MAX_OBSERVATION_AGE?now-age:null;
   const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true,recoveryBatch),exhausted:false};
   const entries=advanceWithPresence(state,now,seen,budget);
   const partial=budget.exhausted;
