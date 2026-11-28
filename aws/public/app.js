@@ -49,6 +49,7 @@ let transactionQueue=Promise.resolve();
 let queuedSync=null;
 const ONLINE_SYNC_MIN_MS=8000;
 const ONLINE_HEARTBEAT_MS=24000+Math.random()*1000;
+const ONLINE_RECOVERY_SYNC_MIN_MS=1500;
 let lastOnlineSyncAt=-Infinity;
 let publicUnit=null, profileUid=null, profileOpener=null, profileContent='';
 let serverOffset=0;
@@ -1670,12 +1671,15 @@ setInterval(()=>{
   }
   // For online exploration, collect the last result and start the next battle in one sync.
   const batchNextEncounter=community.ready()&&state.running&&state.pending&&!state.pending.boss;
+  const teamReadyAt=!state.pending&&state.running?Math.min(...state.team.map(uid=>readyAt(state,uid))):Infinity;
   const encounterDue=state.pending
     ? state.pending.end+(batchNextEncounter?waitFor(state):0)<=now
-    : state.team.length>0&&state.running&&Math.max(state.nextAt,Math.min(...state.team.map(uid=>readyAt(state,uid))))<=now;
+    : Math.max(state.nextAt,teamReadyAt)<=now;
   const sinceOnlineSync=performance.now()-lastOnlineSyncAt;
+  const recoveryDelayedStart=!state.pending&&encounterDue&&teamReadyAt>state.nextAt;
+  const minOnlineGap=recoveryDelayedStart?ONLINE_RECOVERY_SYNC_MIN_MS:ONLINE_SYNC_MIN_MS;
   const syncDue=community.ready()
-    ? sinceOnlineSync>=ONLINE_SYNC_MIN_MS&&(encounterDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
+    ? sinceOnlineSync>=minOnlineGap&&(encounterDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
     : encounterDue||Date.now()-saveTick>12000;
   if(!busy&&community.syncAvailable()&&syncDue){
     saveTick=Date.now();void transaction(null,now-state.clock>45000).then(()=>{
