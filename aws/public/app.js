@@ -48,7 +48,8 @@ let tab=validTabs.includes(location.hash.slice(1))?location.hash.slice(1):'explo
 let replay=null, finishedBattle=null, eventCursor=0, stageKey='', busy=false, drag=null, installPrompt=null;
 let transactionQueue=Promise.resolve();
 let queuedSync=null;
-const ONLINE_SYNC_MIN_MS=8000;
+// Menor que o ciclo mais curto (5 s de espera + 1,2 s de luta), para a sincronização não atrasar a próxima luta.
+const ONLINE_SYNC_MIN_MS=5000;
 const ONLINE_HEARTBEAT_MS=24000+Math.random()*1000;
 const ONLINE_RECOVERY_SYNC_MIN_MS=1500;
 let lastOnlineSyncAt=-Infinity;

@@ -5016,7 +5016,7 @@ const position = [[72,47],[56,72],[39,28],[22,59]];
 const HOUR = 3600000;
 const UPGRADES = {
   ritmo:{name:'Ritmo de expedição',worlds:[1,2,3,4,5,6,7,8,9,10],costs:[180,1000,3500,9000,20000,40000,70000,160000,400000,1000000],
-    values:[15,14,13,13,12,12,11,11,10,9,8],goldBonus:[0,0,0,5,5,10,10,15,15,15,15],
+    values:[12,11,10,10,9,9,8,8,7,6,5],goldBonus:[0,0,0,5,5,10,10,15,15,15,15],
     unit:' s',description:'Reduz a espera entre encontros ou aumenta o ouro das vitórias em encontros comuns e de elite.'},
   sorte:{name:'Sorte',worlds:[1,1,1,2,3,5,7,8,10],costs:[50,125,300,1000,3500,12000,36000,90000,200000],values:[10,20,30,40,50,60,70,80,90,100],unit:'%',description:'Até 50%, aumenta a chance de encontrar um recruta em lutas comuns. Cada ponto acima de 50% aumenta em 1% relativo a chance de esse recruta ser Raro ou superior.'},
   ouro:{name:'Bônus de ouro',worlds:[1,1,1,2,4,6,8],costs:[75,180,400,2000,18000,90000,250000],values:[0,10,20,35,50,65,80,100],unit:'%',description:'Acrescenta ouro às vitórias em encontros comuns e de elite.'},
