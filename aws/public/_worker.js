@@ -6496,11 +6496,23 @@ function rankedUnits(collection,mastery=null){
   const top=units.sort((a,b)=>b.power-a.power||rarity(a,b)).slice(0,4);
   return [top.reduce((sum,u)=>sum+u.power,0),JSON.stringify(top),JSON.stringify(rare)];
 }
+// O limite de cadastros por hora vale por rede. Um cliente IPv6 recebe um bloco /64 inteiro e
+// trocava de endereço a cada cadastro; agora o bloco conta como um só endereço.
+function registrationNetwork(ip){
+  if(!ip.includes(':'))return ip;
+  if(ip.toLowerCase().startsWith('::ffff:')&&ip.includes('.'))return ip.slice(7);
+  const [head]=ip.split('%');
+  const parts=head.split('::');
+  const left=parts[0]?parts[0].split(':'):[];
+  const right=parts.length>1&&parts[1]?parts[1].split(':'):[];
+  const groups=[...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right];
+  return groups.slice(0,4).map(g=>g.toLowerCase().replace(/^0+(?=.)/,'')).join(':')+'::/64';
+}
 async function register(db,input,request){
   const name=typeof input.name==='string'?input.name.normalize('NFC').trim().replace(/\s+/gu,' '):'';
   if(!/^[\p{L}\p{N} _.-]{2,24}$/u.test(name))reject(400,'Use de 2 a 24 letras ou números no nome.');
   const now=Date.now();
-  const regKey=await hash(Math.floor(now/3600000)+'/'+(request.headers.get('CF-Connecting-IP')??'local'));
+  const regKey=await hash(Math.floor(now/3600000)+'/'+registrationNetwork(request.headers.get('CF-Connecting-IP')??'local'));
   const token=makeToken();
   const state=fresh(now,hex(random(32)));
   const tokenHash=await hash(token);
