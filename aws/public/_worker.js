@@ -5137,8 +5137,19 @@ function awakenCost(unit){
   };
 }
 
+// O bônus de maestria depende só do índice de descobertas, que cresce por inclusão. makeBattle o
+// pedia a cada luta e ele custava cerca de 80% do encontro; agora é recalculado quando o índice muda.
+const masteryCache=new WeakMap();
 function dexMastery(state){
   if(!state)return {charTiers:0,shinyTiers:0,allBonus:0,offenseBonus:0,goldBonus:0,completedUniverses:[],universes:[]};
+  const key=state.collection.length+'/'+(state.dex?.normal?.length??0)+'/'+(state.dex?.shiny?.length??0);
+  const cached=masteryCache.get(state);
+  if(cached?.key===key&&cached.dex===state.dex&&cached.collection===state.collection)return cached.value;
+  const value=computeDexMastery(state);
+  masteryCache.set(state,{key,dex:state.dex,collection:state.collection,value});
+  return value;
+}
+function computeDexMastery(state){
   const {characters,totals}=dexSummary(state);
   const byUni=new Map();
   for(const c of characters){
@@ -5577,7 +5588,9 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
   const entries=[];
   function canStart(at){
     if(!budget)return true;
-    if(budget.remaining>0){budget.remaining--;return true;}
+    // Prazo em tempo real (servidor Node). No Cloudflare o relógio não avança durante a CPU e vale só a contagem.
+    const late=Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
+    if(budget.remaining>0&&!late){budget.remaining--;return true;}
     budget.exhausted=true;
     state.clock=at;
     return false;
@@ -6360,7 +6373,7 @@ function applyGameAction(state,action,now){
 }
 return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
 })();
-const {advance,advanceWithPresence,applyGameAction,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims} =game;
+const {advance,advanceWithPresence,applyGameAction,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims,AFK_ENCOUNTER_LIMIT} =game;
 const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,canEquipBackground,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
 
 class ApiError extends Error {
@@ -6613,14 +6626,27 @@ function recoveryBatchSize(state,now,conservative,configured){
   const size=state.collection.length;
   return size<=250?18:size<=750?12:6;
 }
-async function sync(db,id,body,recoveryBatch){
+// No servidor Node, cada requisição da recuperação processa encontros até gastar budgetMs de CPU,
+// em vez de 6 a 18 fixos. Assim nenhuma requisição trava o servidor por mais que isso, e a
+// recuperação de 12 h cabe em poucas requisições.
+function recoveryDeadline(state,now,conservative,budgetMs){
+  const ms=Number(budgetMs);
+  if(conservative||now-state.clock<=30000||!Number.isFinite(ms)||ms<=0)return null;
+  return performance.now()+Math.min(ms,1000);
+}
+async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
   const previousCollection=JSON.stringify(state.collection);
   const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
   const seen=Number.isFinite(age)&&age>=0&&age<=MAX_OBSERVATION_AGE?now-age:null;
-  const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true,recoveryBatch),exhausted:false};
+  const conservative=body.conservativeRecovery===true;
+  const deadline=recoveryDeadline(state,now,conservative,recoveryBudgetMs);
+  const configured=Number(recoveryBatch);
+  const budget=deadline===null
+    ?{remaining:recoveryBatchSize(state,now,conservative,recoveryBatch),exhausted:false}
+    :{remaining:Number.isInteger(configured)&&configured>0?configured:AFK_ENCOUNTER_LIMIT,deadline,exhausted:false};
   const entries=advanceWithPresence(state,now,seen,budget);
   const partial=budget.exhausted;
   if(partial&&body.checkpoints!==true)
@@ -6662,7 +6688,8 @@ async function sync(db,id,body,recoveryBatch){
   if(refreshRanks||changed||(state.towerCleared??0)!==previousTower)invalidateRankings(db);
   if(partial){
     const awayLimit=(state.awayWindow?.start??state.clock)+12*3600000;
-    return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock)};
+    return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock),
+      ...(deadline===null?{}:{retryIn:0})};
   }
   delete state.seed;
   return {state,changed,finished,now,player:publicPlayer(row),entries:entries.slice(-25),
@@ -6999,7 +7026,7 @@ export default {
         if(path==='/api/community/arena-season-claim')return json(await claimArenaSeason(db,id));
         if(path==='/api/community/world-boss/claim')return json(await claimWorldBoss(db,id));
         if(path==='/api/community/ranked')return json(await rankedMatch(db,id,body));
-        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH));
+        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS));
         if(path==='/api/community/profile'){
           let patch;
           const owner=await db.prepare('SELECT code FROM nexus_players WHERE id=?').bind(id).first();

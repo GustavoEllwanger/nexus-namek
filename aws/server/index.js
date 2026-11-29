@@ -21,6 +21,8 @@ if(databasePath===publicDir||databasePath.startsWith(publicDir+sep))throw Error(
 const db=openDatabase(databasePath);
 const env={NEXUS_DB:db,
   RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,
+  // Milissegundos de CPU por requisição na recuperação offline (padrão 50).
+  RECOVERY_BUDGET_MS:process.env.ALCA_RECOVERY_MS||'50',
   GOOGLE_CLIENT_ID:process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET:process.env.GOOGLE_CLIENT_SECRET,
   DISCORD_CLIENT_ID:process.env.DISCORD_CLIENT_ID,

@@ -805,8 +805,19 @@ export function awakenCost(unit){
   };
 }
 
+// O bônus de maestria depende só do índice de descobertas, que cresce por inclusão. makeBattle o
+// pedia a cada luta e ele custava cerca de 80% do encontro; agora é recalculado quando o índice muda.
+const masteryCache=new WeakMap();
 export function dexMastery(state){
   if(!state)return {charTiers:0,shinyTiers:0,allBonus:0,offenseBonus:0,goldBonus:0,completedUniverses:[],universes:[]};
+  const key=state.collection.length+'/'+(state.dex?.normal?.length??0)+'/'+(state.dex?.shiny?.length??0);
+  const cached=masteryCache.get(state);
+  if(cached?.key===key&&cached.dex===state.dex&&cached.collection===state.collection)return cached.value;
+  const value=computeDexMastery(state);
+  masteryCache.set(state,{key,dex:state.dex,collection:state.collection,value});
+  return value;
+}
+function computeDexMastery(state){
   const {characters,totals}=dexSummary(state);
   const byUni=new Map();
   for(const c of characters){
@@ -1245,7 +1256,9 @@ export function advance(state,now,budget=null,encounterLimit=Infinity){
   const entries=[];
   function canStart(at){
     if(!budget)return true;
-    if(budget.remaining>0){budget.remaining--;return true;}
+    // Prazo em tempo real (servidor Node). No Cloudflare o relógio não avança durante a CPU e vale só a contagem.
+    const late=Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
+    if(budget.remaining>0&&!late){budget.remaining--;return true;}
     budget.exhausted=true;
     state.clock=at;
     return false;

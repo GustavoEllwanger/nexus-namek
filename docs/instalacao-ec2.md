@@ -38,7 +38,7 @@ Guarde `.env`, chaves SSH, exportações do D1 e backups do SQLite fora do repos
 
 A Build 62 migra o banco SQLite da versão 4 para a 5 ao iniciar. Antes da troca, pare o serviço e faça uma cópia privada do banco indicado em `ALCA_DB`, junto de eventuais arquivos `-wal` e `-shm`, e do código instalado. Preserve o `.env` de produção ao copiar a nova versão. Após reiniciar o serviço, confira se `/api/health` informa `nexus-namek-62` e teste uma conta existente. Para voltar à Build 61, restaure também o banco anterior à migração.
 
-Na EC2 de 1 GB, deixe `ALCA_RECOVERY_BATCH` sem valor para manter o tamanho de lote adaptado ao tamanho da coleção. Ao medir a carga em um teste com vários jogadores voltando do AFK, você pode configurar um limite de até 300 encontros por lote. O modo conservador e a sincronização de progresso recente continuam usando lotes de seis.
+A recuperação do progresso AFK usa um orçamento de tempo por requisição: cada lote processa encontros até gastar `ALCA_RECOVERY_MS` milissegundos de CPU (padrão 50) e o navegador pede o lote seguinte sem pausa. Assim nenhuma requisição ocupa o servidor por mais que esse tempo, e 12 horas de ausência costumam caber em poucas requisições. Na EC2 de 1 GB, o padrão de 50 ms é seguro; reduza se muitos jogadores voltarem ao mesmo tempo. `ALCA_RECOVERY_BATCH`, se configurado, passa a ser só um teto de encontros por lote. O modo conservador e a sincronização de progresso recente continuam usando lotes de seis.
 
 A Build 63 usa o mesmo esquema SQLite da Build 62. Se estiver atualizando diretamente da Build 61, siga o procedimento de backup acima e confira `nexus-namek-63` em `/api/health` após reiniciar.
 

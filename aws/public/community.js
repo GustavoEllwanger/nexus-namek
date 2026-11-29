@@ -124,7 +124,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     const current=generation;
     const observedAt=Number.isFinite(body.observationAge)?Date.now()-body.observationAge:null;
     const run=async()=>{
-      let processed=0;
+      let processed=0,total=0;
       while(current===generation){
         const data=await request('/game',{...body,checkpoints:true,visible:!document.hidden,
           conservativeRecovery:Date.now()<conservativeRecoveryUntil,
@@ -132,11 +132,15 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
         if(current!==generation)return null;
         if(!data.catchingUp)return data;
         if(Number.isFinite(data.processed))processed+=data.processed;
+        if(Number.isFinite(data.remaining))total=Math.max(total,data.remaining);
+        const percent=total?Math.min(99,Math.floor(100*(1-data.remaining/total))):0;
         const message=document.querySelector('#account-message');
         if(message)message.textContent=processed
-          ?'Recuperando progresso offline… '+number.format(processed)+' encontros processados.'
+          ?'Recuperando progresso offline… '+(percent?percent+'% · ':'')+number.format(processed)+' encontros processados.'
           :'Recuperando progresso offline…';
-        await new Promise(resolve=>setTimeout(resolve,150+Math.random()*200));
+        // O servidor Node responde retryIn:0; no Cloudflare mantém a pausa entre lotes.
+        const pause=Number.isFinite(data.retryIn)?data.retryIn:150+Math.random()*200;
+        if(pause>0)await new Promise(resolve=>setTimeout(resolve,pause));
       }
       return null;
     };
