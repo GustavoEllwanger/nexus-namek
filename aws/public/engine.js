@@ -1,6 +1,8 @@
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
+// Teto de segurança para lutas que não devem acabar por tempo (chefes dos mundos): só evita laço infinito.
+const MAX_LIMIT = 600000;
 const SAMPLE_STEP = 100;
 const HP_EPSILON = 1e-8;
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -23,7 +25,7 @@ function applyStun(unit,until){
 
 export class Combate {
   constructor(rosters, { mode = 'duelo', limit = DEFAULT_LIMIT } = {}) {
-    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > DEFAULT_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
+    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > MAX_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;

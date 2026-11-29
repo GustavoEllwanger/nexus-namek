@@ -185,6 +185,8 @@ AV_KITS.av_atem={basic:{shot:'atem_carta',ratio:1,magic:true,range:50,speed:105,
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
+// Teto de segurança para lutas que não devem acabar por tempo (chefes dos mundos): só evita laço infinito.
+const MAX_LIMIT = 600000;
 const SAMPLE_STEP = 100;
 const HP_EPSILON = 1e-8;
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -207,7 +209,7 @@ function applyStun(unit,until){
 
 class Combate {
   constructor(rosters, { mode = 'duelo', limit = DEFAULT_LIMIT } = {}) {
-    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > DEFAULT_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
+    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > MAX_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
@@ -5377,6 +5379,7 @@ const enemyBonuses = [
   {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
+const BOSS_FIGHT_LIMIT=600000;
 function makeBattle(state,start,boss=false,towerFloor=0){
   const random=rng(state.seed,state.index++);
   const encounterWorld=towerFloor?(towerFloor-1)%WORLDS.length:state.world??0;
@@ -5402,7 +5405,10 @@ function makeBattle(state,start,boss=false,towerFloor=0){
   const damageBoost=boss?1.30:elite?1.45:1.55;
   enemy.attack=Math.round(enemy.attack*damageBoost);
   enemy.magic=Math.round(enemy.magic*damageBoost);
-  const result=new Combate([team,[enemy]],{mode:'equipe'}).run();
+  // A luta contra o chefe do mundo só termina com um dos lados derrotado. O limite comum de 60 s
+  // fazia o chefe "vencer" por tempo mesmo com a equipe na frente; 10 min é só um teto de segurança.
+  const worldBoss=boss&&!towerFloor;
+  const result=new Combate([team,[enemy]],{mode:'equipe',...(worldBoss?{limit:BOSS_FIGHT_LIMIT}:{})}).run();
   const simulatedTime=result.seconds*1000;
   const duration=Math.max(1200,Math.min(boss?16000:6000,simulatedTime/(boss?2:4)));
   const reserveShare=upgradeValue(state,'xp')/100;

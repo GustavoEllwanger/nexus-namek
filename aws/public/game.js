@@ -1045,6 +1045,7 @@ const enemyBonuses = [
   {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
+const BOSS_FIGHT_LIMIT=600000;
 export function makeBattle(state,start,boss=false,towerFloor=0){
   const random=rng(state.seed,state.index++);
   const encounterWorld=towerFloor?(towerFloor-1)%WORLDS.length:state.world??0;
@@ -1070,7 +1071,10 @@ export function makeBattle(state,start,boss=false,towerFloor=0){
   const damageBoost=boss?1.30:elite?1.45:1.55;
   enemy.attack=Math.round(enemy.attack*damageBoost);
   enemy.magic=Math.round(enemy.magic*damageBoost);
-  const result=new Combate([team,[enemy]],{mode:'equipe'}).run();
+  // A luta contra o chefe do mundo só termina com um dos lados derrotado. O limite comum de 60 s
+  // fazia o chefe "vencer" por tempo mesmo com a equipe na frente; 10 min é só um teto de segurança.
+  const worldBoss=boss&&!towerFloor;
+  const result=new Combate([team,[enemy]],{mode:'equipe',...(worldBoss?{limit:BOSS_FIGHT_LIMIT}:{})}).run();
   const simulatedTime=result.seconds*1000;
   const duration=Math.max(1200,Math.min(boss?16000:6000,simulatedTime/(boss?2:4)));
   const reserveShare=upgradeValue(state,'xp')/100;
