@@ -133,7 +133,7 @@ export const WORLDS = [
       {name:"Distrito do Graal",enemy:"Rider",color:"Roxo",levels:[127,130],unlock:127,base:[295,29,15,15],description:"Vença 135 encontros para liberar Gilgamesh."}
     ],
     elite:{name:"Archer",level:129,base:[445,35,16,16],color:"Preto"},
-    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[710,42,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
+    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[604,36,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
   },
   {
     name:"Anfiteatro de Nazarick", universe:"Overlord", art:"14-anfiteatro-de-nazarick",
@@ -143,7 +143,7 @@ export const WORLDS = [
       {name:"Arena de Nazarick",enemy:"Shalltear Bloodfallen",color:"Vermelho",levels:[137,140],unlock:137,base:[321,32,16,16],description:"Vença 145 encontros para liberar Ainz."}
     ],
     elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
-    boss:{name:"Ainz Ooal Gown",level:142,base:[745,45,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
+    boss:{name:"Ainz Ooal Gown",level:142,base:[723,44,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
   },
 ];
 export const worldOf = state=>WORLDS[state.world??0];
@@ -1066,7 +1066,9 @@ export function makeBattle(state,start,boss=false,towerFloor=0){
   const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
   const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
-  const enemy = candidate ? {...baseEnemy,name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
+  // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
+  // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
+  const enemy = candidate ? {...baseEnemy,...(grow>scale(100)?{sustain:(scale(100)/grow)**2}:{}),name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
   const damageBoost=boss?1.30:elite?1.45:1.55;
   enemy.attack=Math.round(enemy.attack*damageBoost);
   enemy.magic=Math.round(enemy.magic*damageBoost);
