@@ -47,7 +47,9 @@ const bodyLimit=100*1024;
 // console mandava mais de mil requisições por segundo, e cada uma regravava a campanha inteira.
 const limitNumber=(name,fallback)=>{const value=Number(process.env[name]);return Number.isFinite(value)&&value>0?value:fallback;};
 const tokenLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_ACCOUNT',10),burst:limitNumber('ALCA_RATE_ACCOUNT_BURST',30)});
-const ipLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_IP',30),burst:limitNumber('ALCA_RATE_IP_BURST',120)});
+// O teto por IP é folgado: escolas, lan houses e CGNAT de operadora põem muitos jogadores num mesmo IPv4,
+// e cada recuperação offline faz várias requisições seguidas. Ele só barra inundações com muitas contas.
+const ipLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_IP',100),burst:limitNumber('ALCA_RATE_IP_BURST',600)});
 setInterval(()=>{tokenLimiter.sweep();ipLimiter.sweep();},60000).unref();
 
 function respond(res,status,message){
