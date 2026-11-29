@@ -6092,6 +6092,46 @@ function duplicateSellCandidates(state,{includeCommonTraits=false}={}){
   return candidates;
 }
 
+// Venda por raridade: o jogador escolhe as raridades e as proteções; o servidor refaz a lista com as
+// mesmas regras. Titulares, cópias trancadas, despertadas (★) e salvas em presets nunca entram.
+function raritySaleSettings(input={}){
+  const tiers=[...new Set((Array.isArray(input.tiers)?input.tiers:[]).filter(t=>Number.isInteger(t)&&t>=1&&t<=TIERS.length))].sort((a,b)=>a-b);
+  const minTraitTier=Number.isInteger(input.minTraitTier)&&input.minTraitTier>=1&&input.minTraitTier<=TIERS.length+1?input.minTraitTier:1;
+  return {tiers,keepBest:input.keepBest!==false,keepShiny:input.keepShiny!==false,minTraitTier};
+}
+function raritySellCandidates(state,input={},upTo=Infinity){
+  const rules=raritySaleSettings(input);
+  if(!rules.tiers.length)return [];
+  const tiers=new Set(rules.tiers);
+  const guarded=new Set(state.team);
+  for(const preset of Object.values(state.presets??{}))for(const uid of Array.isArray(preset?.team)?preset.team:[])guarded.add(uid);
+  const best=new Set();
+  if(rules.keepBest){
+    const top=new Map();
+    for(const unit of state.collection){
+      const key=unit.id+(unit.shiny?':shiny':'');
+      const held=top.get(key);
+      // Mesmo critério da venda de duplicatas: maior força no nível máximo, depois mais XP, depois o menor serial.
+      if(!held||(projectedPower(unit)-projectedPower(held)||unit.xp-held.xp||held.serial-unit.serial)>0)top.set(key,unit);
+    }
+    for(const unit of top.values())best.add(unit.uid);
+  }
+  return state.collection.filter(unit=>{
+    const card=CHARACTERS[unit.id];
+    if(!card||!tiers.has(card.tier))return false;
+    const caught=/^catch-(\d+)$/.exec(unit.uid);
+    if(caught&&Number(caught[1])>upTo)return false;
+    if(guarded.has(unit.uid)||unit.locked||(unit.stars??0)>0||best.has(unit.uid))return false;
+    if(rules.keepShiny&&unit.shiny)return false;
+    const traitTier=Math.max(0,...allTraits(unit).map(name=>traitTierOf(TRAITS.find(t=>t.name===name))));
+    return traitTier<rules.minTraitTier;
+  });
+}
+function raritySaleValue(units){
+  let gold=0,essence=0;
+  for(const unit of units){const tier=CHARACTERS[unit.id].tier;gold+=SALE_PRICES[tier-1]??0;if(tier>=5)essence+=tier-4;}
+  return {gold,essence};
+}
 function sellUnit(state, uid){
   if(!canSellUnit(state,uid))return false;
   hydrateAwayRecruits(state);
@@ -6251,6 +6291,14 @@ function applyGameAction(state,action,now){
       const ids=new Set(action.uids);
       if(ids.size!==action.uids.length||[...ids].some(uid=>!eligible.has(uid)))return false;
       for(const uid of ids)sellUnit(state,uid);
+      return true;
+    }
+    case 'sellRarity': {
+      // A lista é refeita aqui; só vende se bater com o que o jogador viu (quantidade e ouro).
+      if(!Number.isInteger(action.upTo)||!Number.isInteger(action.expectedCount)||!Number.isInteger(action.expectedGold))return false;
+      const units=raritySellCandidates(state,action,action.upTo);
+      if(!units.length||units.length!==action.expectedCount||raritySaleValue(units).gold!==action.expectedGold)return false;
+      for(const unit of units)sellUnit(state,unit.uid);
       return true;
     }
     case 'arenaShop': {

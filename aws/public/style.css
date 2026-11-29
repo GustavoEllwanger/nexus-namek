@@ -361,6 +361,11 @@ button.dex-card:hover,button.dex-card:focus-visible{border-color:#9de2c7;backgro
 .dex-card.missing .silhouette{filter:brightness(0) drop-shadow(0 1px 1px #7e8799)}
 .dex-card small{color:#c4cad6;font-size:.78rem}
 .bulk-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;margin:.8rem 0}
+.rarity-sale{margin:.8rem 0 1.2rem;padding:.8rem 0;border-top:1px solid var(--line,rgba(255,255,255,.08));border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
+.rarity-sale h3{margin:0 0 .6rem}
+.rarity-sale-tiers{display:flex;flex-wrap:wrap;gap:.5rem 1.1rem}
+.rarity-sale-tier{display:inline-flex;align-items:center;gap:.35rem}
+.rarity-sale-tier small{opacity:.75}
 .bulk-tools label{display:inline-flex;align-items:center;gap:.4rem}
 
 .stage .battler .sprite[src$="/ap-hoova-shisui.png"] { width: auto; max-width: none; height: 1.000em; font-size: clamp(94px, 11vw, 138px); justify-self: center; }
