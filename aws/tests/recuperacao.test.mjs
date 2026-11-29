@@ -103,3 +103,28 @@ test('sem orçamento de tempo (Cloudflare) os lotes e a pausa continuam como ant
     await rm(dir,{recursive:true,force:true});
   }
 });
+
+test('com prazo curtíssimo cada lote ainda avança pelo menos um encontro',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'alca-prazo-'));
+  const database=join(dir,'alca.sqlite');
+  const db=openDatabase(database);
+  try{
+    const env={NEXUS_DB:db,RECOVERY_BUDGET_MS:'0.001'};
+    const call=(path,body,token)=>worker.fetch(new Request('http://127.0.0.1'+path,{method:'POST',
+      headers:{'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.6',...(token?{Authorization:'Bearer '+token}:{})},
+      body:JSON.stringify(body)}),env).then(r=>r.json());
+    const {token,player}=await call('/api/community/account',{name:'Prazo Curto'});
+    rewind(database,player.id,12*HOUR);
+    let previous=Infinity;
+    for(let i=0;i<5;i++){
+      const data=await call('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
+      assert.equal(data.catchingUp,true);
+      assert.ok(data.processed>=1,'o lote não pode ficar em zero');
+      assert.ok(data.remaining<previous,'o tempo restante precisa cair');
+      previous=data.remaining;
+    }
+  }finally{
+    db.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+});

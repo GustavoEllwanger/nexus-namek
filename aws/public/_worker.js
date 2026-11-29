@@ -5589,8 +5589,9 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
   function canStart(at){
     if(!budget)return true;
     // Prazo em tempo real (servidor Node). No Cloudflare o relógio não avança durante a CPU e vale só a contagem.
-    const late=Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
-    if(budget.remaining>0&&!late){budget.remaining--;return true;}
+    // O primeiro encontro de cada lote sempre entra: sem isso, um prazo curto deixava o lote em zero para sempre.
+    const late=budget.started>0&&Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
+    if(budget.remaining>0&&!late){budget.remaining--;budget.started=(budget.started??0)+1;return true;}
     budget.exhausted=true;
     state.clock=at;
     return false;
