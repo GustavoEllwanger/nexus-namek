@@ -6450,7 +6450,22 @@ const schemas=[
   END`
 ];
 const initialized=new WeakSet();
-const SCHEMA_VERSION=5;
+const SCHEMA_VERSION=6;
+// Só presentes de contas com atividade real rendem fichas de trait. Antes, contas recém-criadas
+// (só um nome, em janelas anônimas) davam 3 fichas por dia à conta principal.
+const GIFT_TOKEN_MIN_AGE=3*86400000,GIFT_TOKEN_MIN_ENCOUNTERS=300;
+const activeSender=alias=>`coalesce(json_extract(${alias}.game,'$.created'),0)<=NEW.sent_at-${GIFT_TOKEN_MIN_AGE}
+      AND coalesce(json_extract(${alias}.game,'$.wins'),0)+coalesce(json_extract(${alias}.game,'$.losses'),0)>=${GIFT_TOKEN_MIN_ENCOUNTERS}`;
+const giftTokenSchema=[
+  'DROP TRIGGER IF EXISTS nexus_token_credit',
+  `CREATE TRIGGER nexus_token_credit AFTER INSERT ON nexus_gifts
+   WHEN EXISTS(SELECT 1 FROM nexus_players s WHERE s.id=NEW.sender AND ${activeSender('s')})
+     AND (SELECT count(*) FROM nexus_gifts g JOIN nexus_players s ON s.id=g.sender
+          WHERE g.recipient=NEW.recipient AND g.day=NEW.day AND ${activeSender('s')})<=3 BEGIN
+    UPDATE nexus_players SET game=json_set(game,'$.traitItems',coalesce(json_extract(game,'$.traitItems'),0)+1)
+    WHERE id=NEW.recipient;
+   END`
+];
 const discoverySchema=[
   'CREATE TABLE IF NOT EXISTS nexus_discoveries(tier INTEGER PRIMARY KEY)',
   `CREATE TRIGGER IF NOT EXISTS nexus_singular_discovery AFTER UPDATE OF game ON nexus_players
@@ -6469,7 +6484,7 @@ async function initialize(db){
   }
   if(!schema||schema.version<SCHEMA_VERSION){
     const previous=(schema?.version??0)<3?[...schemas,...serialSchema('nexus_players',true)]:[];
-    const migration=[...previous,...discoverySchema,
+    const migration=[...previous,...discoverySchema,...giftTokenSchema,
       'DROP TRIGGER IF EXISTS nexus_issue_0',
       'DROP TRIGGER IF EXISTS nexus_issue_1',
       'CREATE TABLE IF NOT EXISTS nexus_schema_version(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)',

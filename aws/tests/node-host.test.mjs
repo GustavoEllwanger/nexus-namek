@@ -97,7 +97,7 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     server=await start(target);
     const migrated=new DatabaseSync(target,{readOnly:true});
     try{
-      assert.equal(migrated.prepare('SELECT version FROM nexus_schema_version WHERE id=1').get().version,5);
+      assert.equal(migrated.prepare('SELECT version FROM nexus_schema_version WHERE id=1').get().version,6);
       assert.equal(migrated.prepare("SELECT count(*) AS total FROM sqlite_schema WHERE name IN ('nexus_issue_0','nexus_issue_1')").get().total,0);
       assert.equal(migrated.prepare('SELECT counts FROM nexus_serials WHERE id=1').get().counts,originalSerials);
     }finally{migrated.close();}
