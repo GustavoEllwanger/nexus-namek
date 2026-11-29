@@ -6451,17 +6451,17 @@ const schemas=[
 ];
 const initialized=new WeakSet();
 const SCHEMA_VERSION=6;
-// Só presentes de contas com atividade real rendem fichas de trait. Antes, contas recém-criadas
-// (só um nome, em janelas anônimas) davam 3 fichas por dia à conta principal.
-const GIFT_TOKEN_MIN_AGE=3*86400000,GIFT_TOKEN_MIN_ENCOUNTERS=300;
-const activeSender=alias=>`coalesce(json_extract(${alias}.game,'$.created'),0)<=NEW.sent_at-${GIFT_TOKEN_MIN_AGE}
-      AND coalesce(json_extract(${alias}.game,'$.wins'),0)+coalesce(json_extract(${alias}.game,'$.losses'),0)>=${GIFT_TOKEN_MIN_ENCOUNTERS}`;
-const giftTokenSchema=[
+// Só presentes de contas com uso real rendem fichas de trait. Antes, contas descartáveis (só um
+// nome, em janelas anônimas) davam 3 fichas por dia à conta principal. O critério usa o tempo de
+// jogo ativo (play_ms só cresce com a aba visível, não com a recuperação offline) e a idade da conta,
+// e é decidido no envio: a coluna token guarda se aquele presente rende ficha.
+const GIFT_TOKEN_MIN_AGE=3*86400000,GIFT_TOKEN_MIN_PLAY=2*3600000;
+// A coluna só é criada se ainda não existir: reimportar ou restaurar um banco já migrado não falha.
+const giftTokenSchema=hasTokenColumn=>[
+  ...(hasTokenColumn?[]:['ALTER TABLE nexus_gifts ADD COLUMN token INTEGER NOT NULL DEFAULT 0']),
   'DROP TRIGGER IF EXISTS nexus_token_credit',
   `CREATE TRIGGER nexus_token_credit AFTER INSERT ON nexus_gifts
-   WHEN EXISTS(SELECT 1 FROM nexus_players s WHERE s.id=NEW.sender AND ${activeSender('s')})
-     AND (SELECT count(*) FROM nexus_gifts g JOIN nexus_players s ON s.id=g.sender
-          WHERE g.recipient=NEW.recipient AND g.day=NEW.day AND ${activeSender('s')})<=3 BEGIN
+   WHEN NEW.token=1 AND (SELECT count(*) FROM nexus_gifts WHERE recipient=NEW.recipient AND day=NEW.day AND token=1)<=3 BEGIN
     UPDATE nexus_players SET game=json_set(game,'$.traitItems',coalesce(json_extract(game,'$.traitItems'),0)+1)
     WHERE id=NEW.recipient;
    END`
@@ -6484,7 +6484,8 @@ async function initialize(db){
   }
   if(!schema||schema.version<SCHEMA_VERSION){
     const previous=(schema?.version??0)<3?[...schemas,...serialSchema('nexus_players',true)]:[];
-    const migration=[...previous,...discoverySchema,...giftTokenSchema,
+    const giftColumns=(await db.prepare("SELECT name FROM pragma_table_info('nexus_gifts')").all()).results??[];
+    const migration=[...previous,...discoverySchema,...giftTokenSchema(giftColumns.some(column=>column.name==='token')),
       'DROP TRIGGER IF EXISTS nexus_issue_0',
       'DROP TRIGGER IF EXISTS nexus_issue_1',
       'CREATE TABLE IF NOT EXISTS nexus_schema_version(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)',
@@ -6928,9 +6929,11 @@ async function reply(db,id,body){
 async function gift(db,id,recipient){
   if(typeof recipient!=='string')reject(400,'Escolha um amigo.');
   const now=Date.now(),ids=pair(id,recipient);
-  const result=await db.prepare(`INSERT OR IGNORE INTO nexus_gifts(sender,recipient,day,gold,sent_at)
-    SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1)`)
-    .bind(id,recipient,dailyCycle(now).day,GIFT_GOLD,now,...ids).run();
+  const result=await db.prepare(`INSERT OR IGNORE INTO nexus_gifts(sender,recipient,day,gold,sent_at,token)
+    SELECT ?,?,?,?,?,coalesce((SELECT coalesce(json_extract(p.game,'$.created'),0)<=?-${GIFT_TOKEN_MIN_AGE}
+      AND p.play_ms>=${GIFT_TOKEN_MIN_PLAY} FROM nexus_players p WHERE p.id=?),0)
+    WHERE EXISTS(SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1)`)
+    .bind(id,recipient,dailyCycle(now).day,GIFT_GOLD,now,now,id,...ids).run();
   if(!result.meta.changes){
     if(!await db.prepare('SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1').bind(...ids).first())reject(403,'Presentes são exclusivos para amigos confirmados.');
     reject(409,'Você já enviou um presente a esse amigo neste ciclo.');

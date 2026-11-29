@@ -17,7 +17,7 @@ async function freePort(){
   return port;
 }
 
-test('só presentes de contas ativas rendem fichas de trait',async()=>{
+test('só presentes de contas com uso real rendem fichas de trait',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'alca-presentes-'));
   const database=join(dir,'alca.sqlite');
   const port=await freePort(),origin='http://127.0.0.1:'+port;
@@ -37,22 +37,34 @@ test('só presentes de contas ativas rendem fichas de trait',async()=>{
       await post('/api/community/friend-reply',{id:alt.player.id,decision:'accept'},main.token);
       return alt;
     };
+    const profile=(id,{ageDays=0,playHours=0,encounters=0})=>{
+      const db=new DatabaseSync(database);
+      const game=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').get(id).game);
+      Object.assign(game,{created:Date.now()-ageDays*86400000,wins:encounters,losses:0});
+      db.prepare('UPDATE nexus_players SET game=?,play_ms=?,revision=revision+1 WHERE id=?').run(JSON.stringify(game),playHours*3600000,id);
+      db.close();
+    };
     const start=await tokens();
 
-    // Contas recém-criadas: o ouro chega, a ficha não.
+    // Conta nova: o ouro chega, a ficha não.
     const fresh=await befriend('Nova');
     assert.deepEqual(await post('/api/community/gift',{id:main.player.id},fresh.token),{gold:10});
     assert.equal(await tokens(),start);
 
-    // Conta com 3 dias e 300 encontros: a ficha chega.
-    const veteran=await befriend('Veterana');
-    const db=new DatabaseSync(database);
-    const game=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').get(veteran.player.id).game);
-    Object.assign(game,{created:Date.now()-4*86400000,wins:250,losses:60});
-    db.prepare('UPDATE nexus_players SET game=?,revision=revision+1 WHERE id=?').run(JSON.stringify(game),veteran.player.id);
-    db.close();
-    await post('/api/community/gift',{id:main.player.id},veteran.token);
-    assert.equal(await tokens(),start+1);
+    // Conta antiga que só acumulou encontros pela recuperação offline, sem jogar: sem ficha.
+    const idle=await befriend('Parada');
+    profile(idle.player.id,{ageDays:5,encounters:2400});
+    await post('/api/community/gift',{id:main.player.id},idle.token);
+    assert.equal(await tokens(),start);
+
+    // Quem enviou sem ficha não ocupa vaga, mesmo que depois passe a se qualificar.
+    profile(idle.player.id,{ageDays:5,playHours:3,encounters:2400});
+    for(const name of ['Veterana A','Veterana B','Veterana C','Veterana D']){
+      const veteran=await befriend(name);
+      profile(veteran.player.id,{ageDays:4,playHours:2.5});
+      await post('/api/community/gift',{id:main.player.id},veteran.token);
+    }
+    assert.equal(await tokens(),start+3,'três fichas por ciclo, contando só presentes qualificados');
   }finally{
     child.kill();await closed;
     await rm(dir,{recursive:true,force:true});
