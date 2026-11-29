@@ -1588,7 +1588,8 @@ const PRESET_COORDS={
   proteger:[[72,50],[46,42],[46,58],[58,24]],
 };
 export function applyFormationPreset(state, preset='padrao'){
-  const coords=PRESET_COORDS[preset];
+  // Só presets próprios: "__proto__" ou "constructor" vindos de uma ação forjada derrubavam a requisição.
+  const coords=Object.hasOwn(PRESET_COORDS,preset)?PRESET_COORDS[preset]:null;
   if(!coords||!state.team.length)return false;
   const ordered=state.team.slice().sort((a,b)=>{
     const ca=CHARACTERS[state.collection.find(u=>u.uid===a).id];
