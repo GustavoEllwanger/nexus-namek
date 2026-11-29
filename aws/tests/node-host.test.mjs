@@ -35,7 +35,7 @@ async function start(database){
       const health=await fetch(origin+'/api/health').catch(()=>null);
       if(health){
         assert.equal(health.status,200);
-        assert.equal((await health.json()).build,'nexus-namek-68');
+        assert.equal((await health.json()).build,'nexus-namek-69');
         return {origin,stop};
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -55,8 +55,8 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     });
     const html=await (await fetch(server.origin)).text();
     assert.match(html,/<title>Alca RNG/);
-    assert.match(html,/name="nexus-build" content="nexus-namek-68"/);
-    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-68'/);
+    assert.match(html,/name="nexus-build" content="nexus-namek-69"/);
+    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-69'/);
     assert.equal((await fetch(server.origin+'/_worker.js')).status,404);
     assert.equal((await post('/api/game',{})).status,401);
     assert.equal((await post('/api/game',{overflow:'x'.repeat(110*1024)})).status,413);
@@ -97,7 +97,7 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     server=await start(target);
     const migrated=new DatabaseSync(target,{readOnly:true});
     try{
-      assert.equal(migrated.prepare('SELECT version FROM nexus_schema_version WHERE id=1').get().version,5);
+      assert.equal(migrated.prepare('SELECT version FROM nexus_schema_version WHERE id=1').get().version,6);
       assert.equal(migrated.prepare("SELECT count(*) AS total FROM sqlite_schema WHERE name IN ('nexus_issue_0','nexus_issue_1')").get().total,0);
       assert.equal(migrated.prepare('SELECT counts FROM nexus_serials WHERE id=1').get().counts,originalSerials);
     }finally{migrated.close();}

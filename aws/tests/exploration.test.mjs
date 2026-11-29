@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CHARACTERS,fresh,makeBattle,advance,buyUpgrade,recruitRates,rollRecruit,waitFor} from '../public/game.js';
 
-test('Ritmo mantém uma espera mínima de oito segundos com todos os upgrades',()=>{
+test('Ritmo mantém uma espera mínima de cinco segundos com todos os upgrades',()=>{
   const state=fresh(1000,7);
-  assert.equal(waitFor(state),15000);
+  assert.equal(waitFor(state),12000);
   state.upgrades.ritmo=10;
-  assert.equal(waitFor(state),8000);
+  assert.equal(waitFor(state),5000);
   const battle=makeBattle(state,1000);
   state.pending=battle;
   advance(state,battle.end);
-  assert.equal(state.nextAt,battle.end+8000);
+  assert.equal(state.nextAt,battle.end+5000);
 });
 
 test('raridade máxima depende do Rastreio e do excedente de Sorte',()=>{
@@ -36,8 +36,8 @@ test('raridade máxima depende do Rastreio e do excedente de Sorte',()=>{
 test('Ritmo exige ouro e mundo desbloqueado em cada etapa',()=>{
   const state=fresh(1000,7);
   const levels=[
-    [1,180,14],[2,1000,13],[3,3500,13],[4,9000,12],[5,20000,12],
-    [6,40000,11],[7,70000,11],[8,160000,10],[9,400000,9],[10,1000000,8]
+    [1,180,11],[2,1000,10],[3,3500,10],[4,9000,9],[5,20000,9],
+    [6,40000,8],[7,70000,8],[8,160000,7],[9,400000,6],[10,1000000,5]
   ];
   for(const [world,price,seconds] of levels){
     state.unlocked=world-1;
@@ -56,7 +56,7 @@ test('Ritmo exige ouro e mundo desbloqueado em cada etapa',()=>{
   state.gold=1000000;
   state.unlocked=11;
   assert.equal(buyUpgrade(state,'ritmo'),false);
-  assert.equal(waitFor(state),8000);
+  assert.equal(waitFor(state),5000);
 });
 
 test('níveis que mantêm a espera aumentam o ouro dos encontros comuns',()=>{

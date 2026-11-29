@@ -133,7 +133,7 @@ export const WORLDS = [
       {name:"Distrito do Graal",enemy:"Rider",color:"Roxo",levels:[127,130],unlock:127,base:[295,29,15,15],description:"Vença 135 encontros para liberar Gilgamesh."}
     ],
     elite:{name:"Archer",level:129,base:[445,35,16,16],color:"Preto"},
-    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[710,42,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
+    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[604,36,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
   },
   {
     name:"Anfiteatro de Nazarick", universe:"Overlord", art:"14-anfiteatro-de-nazarick",
@@ -143,7 +143,7 @@ export const WORLDS = [
       {name:"Arena de Nazarick",enemy:"Shalltear Bloodfallen",color:"Vermelho",levels:[137,140],unlock:137,base:[321,32,16,16],description:"Vença 145 encontros para liberar Ainz."}
     ],
     elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
-    boss:{name:"Ainz Ooal Gown",level:142,base:[745,45,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
+    boss:{name:"Ainz Ooal Gown",level:142,base:[723,44,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
   },
 ];
 export const worldOf = state=>WORLDS[state.world??0];
@@ -684,7 +684,7 @@ const position = [[72,47],[56,72],[39,28],[22,59]];
 const HOUR = 3600000;
 export const UPGRADES = {
   ritmo:{name:'Ritmo de expedição',worlds:[1,2,3,4,5,6,7,8,9,10],costs:[180,1000,3500,9000,20000,40000,70000,160000,400000,1000000],
-    values:[15,14,13,13,12,12,11,11,10,9,8],goldBonus:[0,0,0,5,5,10,10,15,15,15,15],
+    values:[12,11,10,10,9,9,8,8,7,6,5],goldBonus:[0,0,0,5,5,10,10,15,15,15,15],
     unit:' s',description:'Reduz a espera entre encontros ou aumenta o ouro das vitórias em encontros comuns e de elite.'},
   sorte:{name:'Sorte',worlds:[1,1,1,2,3,5,7,8,10],costs:[50,125,300,1000,3500,12000,36000,90000,200000],values:[10,20,30,40,50,60,70,80,90,100],unit:'%',description:'Até 50%, aumenta a chance de encontrar um recruta em lutas comuns. Cada ponto acima de 50% aumenta em 1% relativo a chance de esse recruta ser Raro ou superior.'},
   ouro:{name:'Bônus de ouro',worlds:[1,1,1,2,4,6,8],costs:[75,180,400,2000,18000,90000,250000],values:[0,10,20,35,50,65,80,100],unit:'%',description:'Acrescenta ouro às vitórias em encontros comuns e de elite.'},
@@ -805,8 +805,19 @@ export function awakenCost(unit){
   };
 }
 
+// O bônus de maestria depende só do índice de descobertas, que cresce por inclusão. makeBattle o
+// pedia a cada luta e ele custava cerca de 80% do encontro; agora é recalculado quando o índice muda.
+const masteryCache=new WeakMap();
 export function dexMastery(state){
   if(!state)return {charTiers:0,shinyTiers:0,allBonus:0,offenseBonus:0,goldBonus:0,completedUniverses:[],universes:[]};
+  const key=state.collection.length+'/'+(state.dex?.normal?.length??0)+'/'+(state.dex?.shiny?.length??0);
+  const cached=masteryCache.get(state);
+  if(cached?.key===key&&cached.dex===state.dex&&cached.collection===state.collection)return cached.value;
+  const value=computeDexMastery(state);
+  masteryCache.set(state,{key,dex:state.dex,collection:state.collection,value});
+  return value;
+}
+function computeDexMastery(state){
   const {characters,totals}=dexSummary(state);
   const byUni=new Map();
   for(const c of characters){
@@ -1045,6 +1056,7 @@ const enemyBonuses = [
   {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
+const BOSS_FIGHT_LIMIT=600000;
 export function makeBattle(state,start,boss=false,towerFloor=0){
   const random=rng(state.seed,state.index++);
   const encounterWorld=towerFloor?(towerFloor-1)%WORLDS.length:state.world??0;
@@ -1066,11 +1078,15 @@ export function makeBattle(state,start,boss=false,towerFloor=0){
   const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
   const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
-  const enemy = candidate ? {...baseEnemy,name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
+  // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
+  // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
+  const enemy = candidate ? {...baseEnemy,...(grow>scale(100)?{sustain:(scale(100)/grow)**2}:{}),name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
   const damageBoost=boss?1.30:elite?1.45:1.55;
   enemy.attack=Math.round(enemy.attack*damageBoost);
   enemy.magic=Math.round(enemy.magic*damageBoost);
-  const result=new Combate([team,[enemy]],{mode:'equipe'}).run();
+  // Chefes do mundo lutam até a eliminação ou o teto de segurança de 10 minutos.
+  const worldBoss=boss&&!towerFloor;
+  const result=new Combate([team,[enemy]],{mode:'equipe',...(worldBoss?{limit:BOSS_FIGHT_LIMIT}:{})}).run();
   const simulatedTime=result.seconds*1000;
   const duration=Math.max(1200,Math.min(boss?16000:6000,simulatedTime/(boss?2:4)));
   const reserveShare=upgradeValue(state,'xp')/100;
@@ -1158,7 +1174,9 @@ function saleMatches(saved,unit,collection){
 }
 
 export function battleRewards(battle){
-  const won=battle.result.winner===0&&battle.result.reason==='eliminação';
+  const {winner,reason,seconds}=battle.result;
+  const worldBossTimedOut=battle.boss&&!battle.towerFloor&&reason==='limite'&&seconds===BOSS_FIGHT_LIMIT/1000;
+  const won=winner===0&&(reason==='eliminação'||worldBossTimedOut);
   const xp=won?Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0))):0;
   const gold=won?(battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))))):0;
   return {won,gold,xp};
@@ -1245,7 +1263,10 @@ export function advance(state,now,budget=null,encounterLimit=Infinity){
   const entries=[];
   function canStart(at){
     if(!budget)return true;
-    if(budget.remaining>0){budget.remaining--;return true;}
+    // Prazo em tempo real (servidor Node). No Cloudflare o relógio não avança durante a CPU e vale só a contagem.
+    // O primeiro encontro de cada lote sempre entra: sem isso, um prazo curto deixava o lote em zero para sempre.
+    const late=budget.started>0&&Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
+    if(budget.remaining>0&&!late){budget.remaining--;budget.started=(budget.started??0)+1;return true;}
     budget.exhausted=true;
     state.clock=at;
     return false;
@@ -1588,7 +1609,8 @@ const PRESET_COORDS={
   proteger:[[72,50],[46,42],[46,58],[58,24]],
 };
 export function applyFormationPreset(state, preset='padrao'){
-  const coords=PRESET_COORDS[preset];
+  // Só presets próprios: "__proto__" ou "constructor" vindos de uma ação forjada derrubavam a requisição.
+  const coords=Object.hasOwn(PRESET_COORDS,preset)?PRESET_COORDS[preset]:null;
   if(!coords||!state.team.length)return false;
   const ordered=state.team.slice().sort((a,b)=>{
     const ca=CHARACTERS[state.collection.find(u=>u.uid===a).id];
@@ -1760,6 +1782,49 @@ export function duplicateSellCandidates(state,{includeCommonTraits=false}={}){
   return candidates;
 }
 
+// Venda por raridade: o jogador escolhe as raridades e as proteções; o servidor refaz a lista com as
+// mesmas regras. Titulares, cópias trancadas, despertadas (★) e salvas em presets nunca entram.
+export function raritySaleSettings(input={}){
+  const tiers=[...new Set((Array.isArray(input.tiers)?input.tiers:[]).filter(t=>Number.isInteger(t)&&t>=1&&t<=TIERS.length))].sort((a,b)=>a-b);
+  const minTraitTier=Number.isInteger(input.minTraitTier)&&input.minTraitTier>=1&&input.minTraitTier<=TIERS.length+1?input.minTraitTier:1;
+  return {tiers,keepBest:input.keepBest!==false,keepShiny:input.keepShiny!==false,minTraitTier};
+}
+export function raritySellCandidates(state,input={},upTo=Infinity){
+  const rules=raritySaleSettings(input);
+  if(!rules.tiers.length)return [];
+  const tiers=new Set(rules.tiers);
+  const guarded=new Set(state.team);
+  for(const preset of Object.values(state.presets??{}))for(const uid of Array.isArray(preset?.team)?preset.team:[])guarded.add(uid);
+  const best=new Set();
+  if(rules.keepBest){
+    const top=new Map();
+    for(const unit of state.collection){
+      const key=unit.id+(unit.shiny?':shiny':'');
+      const held=top.get(key);
+      // Mesmo critério da venda de duplicatas: maior força no nível máximo, depois mais XP, depois o menor serial.
+      if(!held||(projectedPower(unit)-projectedPower(held)||unit.xp-held.xp||held.serial-unit.serial)>0)top.set(key,unit);
+    }
+    for(const unit of top.values())best.add(unit.uid);
+  }
+  return state.collection.filter(unit=>{
+    const card=CHARACTERS[unit.id];
+    if(!card||!tiers.has(card.tier))return false;
+    const caught=/^catch-(\d+)$/.exec(unit.uid);
+    if(caught&&Number(caught[1])>upTo)return false;
+    if(guarded.has(unit.uid)||unit.locked||(unit.stars??0)>0||best.has(unit.uid))return false;
+    if(rules.keepShiny&&unit.shiny)return false;
+    const traitTier=Math.max(0,...allTraits(unit).map(name=>traitTierOf(TRAITS.find(t=>t.name===name))));
+    return traitTier<rules.minTraitTier;
+  });
+}
+export function raritySaleSnapshot(units){
+  return JSON.stringify(units.map(unit=>unit.uid).sort());
+}
+export function raritySaleValue(units){
+  let gold=0,essence=0;
+  for(const unit of units){const tier=CHARACTERS[unit.id].tier;gold+=SALE_PRICES[tier-1]??0;if(tier>=5)essence+=tier-4;}
+  return {gold,essence};
+}
 export function sellUnit(state, uid){
   if(!canSellUnit(state,uid))return false;
   hydrateAwayRecruits(state);
@@ -1867,7 +1932,7 @@ function applySuggestedFormation(state,action,now){
   return true;
 }
 
-export function applyGameAction(state,action,now){
+export function applyGameAction(state,action,now,confirmedSale=null){
   switch(action?.type){
     case 'lock': return toggleLock(state,action.uid,action.locked);
     case 'awaken': return awakenUnit(state,action);
@@ -1919,6 +1984,15 @@ export function applyGameAction(state,action,now){
       const ids=new Set(action.uids);
       if(ids.size!==action.uids.length||[...ids].some(uid=>!eligible.has(uid)))return false;
       for(const uid of ids)sellUnit(state,uid);
+      return true;
+    }
+    case 'sellRarity': {
+      // A lista é refeita aqui; só vende se bater com o que o jogador viu (quantidade e ouro).
+      if(!Number.isInteger(action.upTo)||!Number.isInteger(action.expectedCount)||!Number.isInteger(action.expectedGold))return false;
+      const units=raritySellCandidates(state,action,action.upTo);
+      if(!units.length||raritySaleSnapshot(units)!==confirmedSale||units.length!==action.expectedCount||raritySaleValue(units).gold!==action.expectedGold)return false;
+      if(units.length>=state.collection.length)return false;
+      for(const unit of units)sellUnit(state,unit.uid);
       return true;
     }
     case 'arenaShop': {
