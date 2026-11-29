@@ -447,3 +447,53 @@ button.dex-card:hover,button.dex-card:focus-visible{border-color:#9de2c7;backgro
 .vip-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #445773;border-radius:999px;background:#131c29;font-size:.8rem;color:#dce8ff}
 .vip-chip small{color:#9ab1d4;font-size:.72rem}
 .vip-chip button{border:0;background:none;color:#ffb4b4;cursor:pointer;font-size:.95rem;line-height:1;padding:0 2px}
+
+
+[data-world="10"]{--paisagem:url("art/worlds/11-castelo-infinito.webp")}
+/* The far side of the floor stays above the deepest position of the formation. */
+.arena[data-world="10"]{background-position:center;background-size:100% 100%}
+#duel-field[data-world="10"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
+
+.arena[data-world="10"] .battler::after{content:"";position:absolute;left:28%;right:28%;bottom:7%;height:6px;border-radius:50%;background:#1007089c;z-index:-1;pointer-events:none}
+
+.stage .slayer-status{--status-size:clamp(72px,9vw,116px);position:absolute;pointer-events:none;left:50%;bottom:0;transform:translateX(-50%);width:var(--status-size);height:var(--status-size);background-size:400% 100%;image-rendering:pixelated;animation:slayer-status-frames .35s steps(4,end) infinite}
+.stage .slayer-status[data-dot-kind="slayer_tanjiro"]{background-image:url("art/demon-slayer-fx/slayer_tanjiro_dot.png")}
+.stage .slayer-status[data-dot-kind="slayer_inosuke"]{background-image:url("art/demon-slayer-fx/slayer_inosuke_dot.png")}
+@keyframes slayer-status-frames{to{background-position-x:133.333%}}
+@media(prefers-reduced-motion:reduce){.stage .slayer-status{animation:none}}
+
+.stage .slayer-status[data-dot-kind="slayer_kokushibo"]{background-image:url("art/demon-slayer-fx/slayer_kokushibo_dot.png")}
+
+.stage .slayer-status[data-dot-kind="csm_denji"]{background-image:url("art/chainsaw-fx/denji_sangramento.png");animation-duration:.34s}
+.stage .slayer-status[data-dot-kind="csm_makima"]{background-image:url("art/chainsaw-fx/makima_correntes.png");animation-duration:.32s}
+
+[data-world="11"]{--paisagem:url("art/worlds/12-inferno-das-portas.webp")}
+.arena[data-world="11"]{background-position:center;background-size:100% 100%}
+#duel-field[data-world="11"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
+
+[data-world="12"]{--paisagem:url("art/worlds/13-fuyuki.webp")}
+.arena[data-world="12"]{background-position:center;background-size:100% 100%}
+#duel-field[data-world="12"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
+
+[data-world="13"]{--paisagem:url("art/worlds/14-anfiteatro-de-nazarick.webp")}
+.arena[data-world="13"]{background-position:center;background-size:100% 100%}
+#duel-field[data-world="13"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
+.stage .slayer-status[data-dot-kind="overlord_hellfire"]{background-image:url("art/overlord-fx/demiurge_estado.png");background-size:800% 100%;animation-name:overlord-hellfire-frames;animation-duration:.368s;animation-timing-function:steps(8,end)}
+@keyframes overlord-hellfire-frames{to{background-position-x:114.285714%}}
+@media(prefers-reduced-motion:reduce){.stage .slayer-status[data-dot-kind="overlord_hellfire"]{animation:none}}
+
+.player-banner[data-background="alternatter"],.scene-grid .scene-choice[data-background="alternatter"]{background:linear-gradient(90deg,#090b19cc,transparent 85%),url("art/banner-alternatter.webp") center/cover}
+.player-banner[data-background="demon"],.scene-grid .scene-choice[data-background="demon"]{background:linear-gradient(90deg,#090b19cc,transparent 85%),url("art/banner-demon.webp") center/cover}
+.player-banner[data-background="sword"],.scene-grid .scene-choice[data-background="sword"]{background:linear-gradient(90deg,#090b19cc,transparent 85%),url("art/banner-sword.webp") center/cover}
+
+.stage .slayer-status[data-dot-kind="itachi_chamas"]{background-image:url("art/avulsos-fx/itachi_estado.png");background-size:700% 100%;animation-name:itachi_estado-frames;animation-duration:350ms;animation-timing-function:steps(7,end)}
+@keyframes itachi_estado-frames{to{background-position-x:116.666667%}}
+@media(prefers-reduced-motion:reduce){.stage .slayer-status[data-dot-kind="itachi_chamas"]{animation:none}}
+
+.stage .slayer-status[data-dot-kind="akame_maldicao"]{background-image:url("art/avulsos-fx/akame_estado.png");background-size:700% 100%;animation-name:akame_estado-frames;animation-duration:350ms;animation-timing-function:steps(7,end)}
+@keyframes akame_estado-frames{to{background-position-x:116.666667%}}
+@media(prefers-reduced-motion:reduce){.stage .slayer-status[data-dot-kind="akame_maldicao"]{animation:none}}
+
+.stage .slayer-status[data-dot-kind="geralt_brasas"]{background-image:url("art/avulsos-fx/geralt_estado.png");background-size:700% 100%;animation-name:geralt_estado-frames;animation-duration:385ms;animation-timing-function:steps(7,end)}
+@keyframes geralt_estado-frames{to{background-position-x:116.666667%}}
+@media(prefers-reduced-motion:reduce){.stage .slayer-status[data-dot-kind="geralt_brasas"]{animation:none}}

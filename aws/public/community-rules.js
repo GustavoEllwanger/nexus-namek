@@ -2,7 +2,10 @@
 export const DAILY_ZONE='America/Sao_Paulo';
 export const GIFT_GOLD=10;
 export const PROFILE_OPTIONS={
-  background:{hoova:'Hoova · Floresta do Susanoo',zawa:'Zawa · Pátio do Demônio Celestial',careca:'Careca · Página apagada',namek:'Namek · Dragon Ball',arlong:'Arlong Park · One Piece',konoha:'Konoha · Naruto',
+  background:{alternatter:'Alternatter · Templo ao anoitecer',
+    demon:'Demon · Cascatas do Mundo Gourmet',
+    sword:'Sword · Ruínas sob as constelações',
+    hoova:'Hoova · Floresta do Susanoo',zawa:'Zawa · Pátio do Demônio Celestial',careca:'Careca · Página apagada',namek:'Namek · Dragon Ball',arlong:'Arlong Park · One Piece',konoha:'Konoha · Naruto',
     seireitei:'Seireitei · Bleach',shibuya:'Shibuya · Jujutsu Kaisen',clover:'Reino Clover · Black Clover',
     britannia:'Britannia · Nanatsu no Taizai',morioh:'Morioh · JoJo',heavens:'Heavens Arena · Hunter × Hunter',
     cidadez:'Cidade Z · One Punch Man',noite:'Noite violeta',aurora:'Aurora turquesa'},
@@ -41,7 +44,14 @@ function validAvatar(value){
   return false;
 }
 export function canEquipBackground(key,code){
-  const owners={hoova:'0DA6605BD4',zawa:'89B75CB773',careca:'4A6913795B'};
+  const owners={
+    alternatter:'59573528D9',
+    demon:'79C6A6D3DC',
+    sword:'DF06526ACF',
+    hoova:'972BE647E4',
+    careca:'2EFBB9CAE5',
+    zawa:'9571BF1BF5',
+  };
   return !Object.hasOwn(owners,key)||owners[key]===code;
 }
 export function appearancePatch(input,code){

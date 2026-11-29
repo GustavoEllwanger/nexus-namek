@@ -27,6 +27,7 @@ function bossImage(art){
 }
 
 function drawSheet(ctx,art,x,y,age,motion,angle=0,radius){
+  if(!Object.hasOwn(sheets,art))return;
   const {cell:[w,h],frames,ms,pivot:[px,py],width,rim,loop}=sheets[art];
   const elapsed=Math.floor(age*1000/ms);
   if(elapsed<0||(!loop&&elapsed>=frames))return;

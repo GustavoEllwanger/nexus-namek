@@ -1,3 +1,4 @@
+import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
 const SAMPLE_STEP = 100;
@@ -156,8 +157,9 @@ class Combate {
     if(!area && victim.kind==='instinto' && victim.stanceUntil>this.time){
       this.record('instintiva',victim,source);return false;
     }
-    if (!area && !reflected && victim.evade > 0) {
-      victim.evade--;
+    if (!area && !reflected && (victim.evade > 0||victim.chainsawEvadeUntil>this.time)) {
+      if(victim.chainsawEvadeUntil>this.time)victim.chainsawEvadeUntil=0;
+      else victim.evade--;
       this.record('esquiva', victim, source);
       if(attack.petals)this.hit(source,victim,{magic:true,area:true,damage:damage*.35});
       if(this.arena&&victim.petalTrap?.end>=this.time){
@@ -290,6 +292,22 @@ class Combate {
     }
     const barrierBefore=victim.divineShield?.amount??0;
     if(this.arena)value=divineMitigation(this.arena,source,victim,attack,value);
+    const fateWard=victim.fateWard;
+    if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
+      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      fateWard.capacity-=blocked;
+      value-=blocked;
+      if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
+      this.record('protege',fateWard.source,victim,{absorbed:blocked});
+      if(this.arena){
+        fateEffect(this.arena,fateWard.art,this.arena.sides[victim.side],0,14);
+        note(this.arena,fateWard.projectile?'Rho Aias · projétil atenuado':'Avalon · dano absorvido');
+      }
+    }
+    if(source.avBoostUntil>this.time)value*=1.20;
+    if(victim.avExposedUntil>this.time)value*=1.18;
+    if(victim.avWard)value=avBlock(this,victim,value);
+    if(victim.ovWard)value=ovWardHit(this,victim,value);
     const available=removeShield||attack.antiMagic||attack.pierceFirst?0:victim.shield/shieldMultiplier;
     if(skill && value-available>=victim.hp && (victim.zeroGuard||this.active(victim.side)?.kind==='giorno') && !this.zeroUsed?.[victim.side]){
       const main=this.active(victim.side)?.kind==='giorno';
@@ -302,6 +320,11 @@ class Combate {
     if(dragon&&!this.blocked(victim)){
       const prevented=value*.35;
       value-=prevented;dragon.absorbed+=prevented;
+    }
+    if(victim.futureWardUntil>this.time&&!attack.periodic&&value>0){
+      victim.futureWardUntil=0;
+      value*=.45;
+      this.record('protege',victim,source);
     }
     const priorShield = victim.shield;
     if (removeShield||attack.antiMagic) victim.shield = 0;
@@ -816,7 +839,7 @@ function movementSpeed(unit,now){
   const base=Math.min(48,26+unit.speed*.065);
   const wall=unit.wallBoost?.until>now?unit.wallBoost.stacks*unit.wallBoost.perBounce:0;
   const assist=unit.pucciAssistUntil>now?.15:0;
-  return base*(unit.singularKnockbackUntil>now?1.35:1)*pucciMultiplier(unit,now)*(1+wall+assist);
+  return base*(unit.singularKnockbackUntil>now?1.35:1)*pucciMultiplier(unit,now)*(1+wall+assist)*(unit.chainsawSlowUntil>now?.78:1)*(unit.fateBoostUntil>now?1.25:1)*(unit.fateSlowUntil>now?unit.fateSlowFactor:1)*(unit.ovChillUntil>now?.70:1)*(unit.ovRushUntil>now?1.15:1)*(unit.avRushUntil>now?1.20:1)*(unit.avSlowUntil>now?unit.avSlowFactor:1)*(unit.avRewind?.until>now/1000?1+unit.avRewind.rush:1);
 }
 function move(m,s,unit,dt=DT){
   const now=m.combat.time;
@@ -1335,6 +1358,120 @@ const bossKits={
 };
 const BOSS_FINISH_FX=.33;
 
+const muzanKit={name:'Costelas do Castelo',wind:.52,cooldown:9,ratio:1.42,halfWidth:2.4};
+bossKits.world_muzan=muzanKit;
+
+function queueSlayer(m,f,enemy,role){
+  const kit=slayerKits[f.kind],bench=role==='reserva',cfg=bench?kit.bench:kit.main;
+  const side=m.sides[f.side],carrier=side.team[side.slot];
+  (m.slayerMoves??=[]).push({f,carrier,bench,at:m.t+cfg.wind,born:m.t,shots:0});
+  f.ready=m.t+cfg.cd;
+  f.skillReady=m.combat.time+cfg.cd*1000;
+  if(!bench)f.actions++;
+  m.combat.record('especial',f,enemy,{name:bench?kit.assist:kit.name,role});
+}
+
+function stepSlayerMoves(m){
+  if(!m.slayerMoves?.length)return;
+  const c=m.combat;
+  m.slayerMoves=m.slayerMoves.filter(q=>{
+    const {f,carrier,bench}=q,origin=m.sides[f.side],enemy=m.sides[1-f.side];
+    const target=enemy.team[enemy.slot];
+    if(!c.alive(f)||!c.present(carrier)||(q.shots===0&&c.blocked(f))||!target||!c.present(target))return false;
+    if(m.t+1e-8<q.at)return true;
+    const kit=slayerKits[f.kind],cfg=bench?kit.bench:kit.main;
+    const angle=q.angle??=Math.atan2(enemy.y-origin.y,enemy.x-origin.x);
+    const stat=kit.stat??'attack',ratio=cfg.sequence?.[q.shots]??cfg.ratio;
+    const attack={damage:f[stat]*ratio,magic:stat==='magic',ignoreDefense:cfg.pierce??0};
+    const key=f.kind.slice(7);
+    if(cfg.heal&&q.shots===0&&carrier.hp<carrier.maxHp){
+      c.heal(carrier,f.magic*cfg.heal);
+      bossEffect(m,'slayer_muzan_heal',origin.x,origin.y);
+    }
+    if(key==='zenitsu'&&!bench){
+      origin.dash={art:'slayer_zenitsu_dash',slayer:q,born:m.t,angle,attack,speed:cfg.speed,duration:cfg.duration};
+      return false;
+    }
+    const degrees=cfg.angles?.[q.shots]??(cfg.spread?(q.shots===0?-1:1)*cfg.spread:0);
+    const heading=angle+degrees*Math.PI/180;
+    const ux=Math.cos(heading),uy=Math.sin(heading);
+    const lateral=cfg.spread?(q.shots===0?1.1:-1.1):0;
+    target.lastOffense={...attack,projectile:true};
+    m.shots.push({kind:'bossShot',f,side:f.side,art:'slayer_'+key+(bench?'_support':'_shot'),slayer:q,
+      angle:heading,born:m.t,x:Math.max(0,Math.min(100,origin.x+R*ux-uy*lateral)),
+      y:Math.max(0,Math.min(50,origin.y+R*uy+ux*lateral)),
+      left:cfg.range,speed:cfg.speed,radius:cfg.radius,attack:{...attack,projectile:true}});
+    q.shots++;
+    const count=cfg.sequence?.length??(cfg.gap?2:1);
+    if(q.shots<count){q.at+=cfg.gap;return true;}
+    return false;
+  });
+}
+
+function slayerHit(m,q,target,attack,point,angle){
+  const {f,bench}=q,c=m.combat,first=c.log.length;
+  c.hit(f,target,attack);
+  const hit=c.log.slice(first).find(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id);
+  if(!hit)return;
+  const key=f.kind.slice(7);
+  bossEffect(m,'slayer_'+key+'_impact',point.x,point.y,angle);
+  if(q.basic)return;
+  const kit=slayerKits[f.kind],cfg=bench?kit.bench:kit.main;
+  if(cfg.leech&&hit.hp>0&&f.hp<f.maxHp&&c.alive(f)){
+    c.heal(f,hit.hp*cfg.leech);
+    const {x,y}=m.sides[f.side];
+    bossEffect(m,'slayer_muzan_heal',x,y);
+  }
+  if(!c.present(target))return;
+  if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+  if(!cfg.dot)return;
+  if(key==='inosuke'){
+    if(q.woundTarget!==target.id){q.woundTarget=target.id;q.woundHits=0;}
+    if(++q.woundHits<2)return;
+  }
+  const [ratio,period,ticks]=cfg.dot;
+  if(key==='kokushibo'){
+    q.moonTargets??=new Set();
+    if(q.moonTargets.has(target.id))return;
+    q.moonTargets.add(target.id);
+  }
+  const dotKey={tanjiro:'tanjiro_brasas',inosuke:'inosuke_ferida',kokushibo:'kokushibo_luas'}[key];
+  applyDot(m,f,target,dotKey,f[kit.stat??'attack']*ratio,period,ticks);
+}
+
+function queueMuzan(m,f,enemy,role){
+  if(role!=='principal')return;
+  const source=m.sides[f.side],target=m.sides[enemy.side];
+  const angle=Math.atan2(target.y-source.y,target.x-source.x);
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const lines=[-13,0,13].map(offset=>{
+    const x=source.x-uy*offset,y=source.y+ux*offset;
+    return [{x:x-ux*18,y:y-uy*18},{x:x+ux*94,y:y+uy*94}];
+  });
+  (m.muzanFields??=[]).push({f,lines,at:m.t+muzanKit.wind,end:m.t+muzanKit.wind+.25,active:false,
+    halfWidth:muzanKit.halfWidth});
+  f.ready=m.t+muzanKit.cooldown;
+  f.skillReady=m.combat.time+muzanKit.cooldown*1000;
+  f.actions++;
+  m.combat.record('especial',f,enemy,{name:muzanKit.name,role});
+}
+
+function stepMuzan(m){
+  if(!m.muzanFields?.length)return;
+  const c=m.combat;
+  m.muzanFields=m.muzanFields.filter(field=>{
+    const f=field.f,side=m.sides[1-f.side],target=side.team[side.slot];
+    if(!c.present(f)||!target||!c.present(target)||m.t>=field.end)return false;
+    if(field.active||m.t+1e-8<field.at)return true;
+    field.active=true;
+    const touched=field.lines.some(([a,b])=>
+      traceHit(a.x-side.x,a.y-side.y,b.x-a.x,b.y-a.y,R+field.halfWidth));
+    if(touched)bossHit(m,f,target,{damage:f.attack*muzanKit.ratio,area:true},side,0);
+    else note(m,muzanKit.name+' · errou');
+    return true;
+  });
+}
+
 function queueBossMove(m,f,enemy,role){
   if(role!=='principal')return;
   const kit=bossKits[f.kind],origin=m.sides[f.side],target=m.sides[enemy.side];
@@ -1405,11 +1542,20 @@ function stepBossShot(m,s,target,other,previous){
   const t=c<=0?0:a>0&&disc>=0?(-b-Math.sqrt(disc))/a:Infinity;
   if(t>=0&&t<=1){
     const nx=rx+t*dx,ny=ry+t*dy,len=Math.hypot(nx,ny)||1;
-    bossHit(m,s.f,target,s.attack,{x:ox+t*vx+R*nx/len,y:oy+t*vy+R*ny/len},s.angle);
+    const point={x:ox+t*vx+R*nx/len,y:oy+t*vy+R*ny/len};
+    if(s.slayer)slayerHit(m,s.slayer,target,s.attack,point,s.angle);
+    else if(s.chainsaw)chainsawHit(m,s.chainsaw,target,s.attack,point,s.angle);
+    else if(s.avulsos)avHit(m,s.avulsos,target,s.attack,point,s.angle);
+    else if(s.overlord)ovHit(m,s.overlord,target,s.attack,point,s.angle);
+    else if(s.fate)fateHit(m,s.f,target,s.fate,point,s.angle,{projectile:true,skill:s.attack.skill});
+    else bossHit(m,s.f,target,s.attack,point,s.angle);
     return false;
   }
   s.x+=distance*ux;s.y+=distance*uy;s.left-=distance;
   if(distance>=s.speed*DT-1e-8&&s.left>1e-8)return true;
+  if(s.avulsos)avFx(m,avKey(s.f)+'_dissipacao',s,13,s.angle);
+  if(s.overlord)ovFx(m,ovKey(s.f)+'_dissipacao',s,15,s.angle);
+  if(s.fate)fateEffect(m,fateOwner(s.f)+'_dissipacao',s,s.angle,15);
   note(m,s.f.skill+' · errou');
   return false;
 }
@@ -1582,8 +1728,519 @@ function stepSingular(m,previous){
   for(const e of due)if(c.alive(e.f))e.run();
 }
 
+function castChainsaw(m,f,enemy,role){
+  const c=m.combat, bench=role==='reserva',kit=chainsawKits[f.kind];
+  const cfg=bench?kit.bench:kit.main;
+  if(!cfg)return;
+  const side=m.sides[f.side],carrier=side.team[side.slot],other=m.sides[enemy.side];
+  const move={f,carrier,cfg,born:m.t,at:m.t+cfg.wind,index:0};
+  if(cfg.area)move.zones=[{x:other.x,y:other.y}];
+  if(cfg.area==='escuridao'){
+    const x=other.x<50?Math.min(95,other.x+18):Math.max(5,other.x-18);
+    move.zones.push({x,y:other.y<25?Math.min(45,other.y+9):Math.max(5,other.y-9)});
+  }
+  if(cfg.ward)carrier.futureWardUntil=c.time+2000;
+  else (m.chainsawMoves??=[]).push(move);
+  f.ready=m.t+cfg.cd;
+  f.skillReady=c.time+cfg.cd*1000;
+  if(!bench)f.actions++;
+  c.record('especial',f,enemy,{name:cfg.name,role});
+}
+
+function launchChainsaw(m,f,from,angle,cfg,basic=false){
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const attack={damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,projectile:!cfg.dash,skill:!basic};
+  if(cfg.dash){
+    from.dash={chainsaw:{f,cfg},art:cfg.art,angle,born:m.t,attack,speed:114,duration:.32};
+    return;
+  }
+  const target=m.combat.active(1-f.side);
+  if(target&&!basic)target.lastOffense=attack;
+  m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.art,chainsaw:{f,cfg},angle,born:m.t,
+    x:Math.max(0,Math.min(100,from.x+R*ux)),y:Math.max(0,Math.min(50,from.y+R*uy)),
+    left:cfg.range??59,speed:cfg.speed??126,radius:cfg.radius??1.28,attack});
+}
+
+function chainsawHit(m,{f,cfg},target,attack,point,angle){
+  const c=m.combat,first=c.log.length;
+  c.hit(f,target,attack);
+  const hit=c.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===f.id);
+  if(!hit)return;
+  bossEffect(m,cfg.impact,point.x,point.y,angle);
+  if(cfg.leech&&hit.hp>0)c.heal(f,hit.hp*cfg.leech);
+  if(!c.present(target))return;
+  if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+  if(cfg.slow)applyNegative(target,'chainsawSlowUntil',c.time+1250);
+  if(cfg.follow){
+    (m.chainsawMarks??=[]).push({f,target,at:m.t+.65,born:m.t});
+  }
+  if(cfg.bleed)applyDot(m,f,target,'denji_ferida',f.attack*.10,.5,3);
+}
+
+function stepChainsaw(m){
+  const c=m.combat;
+  m.chainsawMarks=(m.chainsawMarks??[]).filter(mark=>{
+    const {f,target}=mark;
+    if(!c.alive(f)||!c.present(target))return false;
+    if(m.t+1e-8<mark.at)return true;
+    chainsawHit(m,{f,cfg:{impact:'makima_ruptura'}},target,
+      {damage:f.magic*.55,magic:true,area:true},m.sides[target.side],0);
+    return false;
+  });
+  m.chainsawMoves=(m.chainsawMoves??[]).filter(move=>{
+    const {f,carrier,cfg,zones}=move;
+    if(!c.alive(f)||!c.present(carrier)||(move.index===0&&c.blocked(f)))return false;
+    if(m.t+1e-8<move.at)return true;
+    const from=m.sides[f.side],other=m.sides[1-f.side],target=c.active(1-f.side);
+    if(!target||!c.present(target))return false;
+    if(zones){
+      if(cfg.area==='escuridao')for(const z of zones)bossEffect(m,'escuridao_maos',z.x,z.y,0,cfg.radius);
+      if(cfg.area==='raposa')bossEffect(m,'aki_mordida',zones[0].x,zones[0].y,0,cfg.radius);
+      if(cfg.area==='power')bossEffect(m,'power_martelo',zones[0].x,zones[0].y,0,cfg.radius);
+      if(zones.some(z=>Math.hypot(other.x-z.x,other.y-z.y)<=cfg.radius)){
+        chainsawHit(m,move,target,{area:true,damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic},other,0);
+      }else note(m,cfg.name+' · errou');
+      return false;
+    }
+    const heading=move.heading??=Math.atan2(other.y-from.y,other.x-from.x);
+    if(cfg.evasion)carrier.chainsawEvadeUntil=c.time+600;
+    launchChainsaw(m,f,from,heading+(cfg.angles?.[move.index]??0)*Math.PI/180,cfg);
+    if(++move.index>=(cfg.angles?.length??1))return false;
+    move.at+=cfg.gap;
+    return true;
+  });
+}
+
+function fateOwner(f){return f.kind==='fate_gilgamesh'?'gil':f.kind.slice(5);}
+function fateAngle(from,to){return Math.atan2(to.y-from.y,to.x-from.x);}
+function fatePoint(p){return {x:p.x,y:p.y};}
+function fateShift(p,a,n){return {x:p.x+n*Math.cos(a),y:p.y+n*Math.sin(a)};}
+function fateClamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
+function fateArenaPoint(p,lx,ly){return {x:fateClamp(p.x,lx,100-lx),y:fateClamp(p.y,ly,50-ly)};}
+function fateSector(o,a,p,r,half){
+ const theta=fateAngle(o,p)-a;
+ return Math.hypot(p.x-o.x,p.y-o.y)<=r&&Math.abs(Math.atan2(Math.sin(theta),Math.cos(theta)))<=half;
+}
+function fateEffect(m,art,p,angle=0,width=18,extra={}){
+ (m.fateFx??=[]).push({art,...fatePoint(p),angle,width,born:m.t,...extra});
+}
+function fateHit(m,f,target,cfg,at,angle=0,properties={}){
+ const c=m.combat,start=c.log.length;
+ c.hit(f,target,{damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,...properties});
+ const hit=c.log.slice(start).some(e=>e.type==='dano'&&e.target===target.id&&e.actor===f.id);
+ if(!hit)return false;
+ fateEffect(m,fateOwner(f)+'_impacto',at,angle,18,{side:f.side});
+ if(cfg.slow&&c.present(target)){
+  const at=c.time+1400;
+  applyNegative(target,'fateSlowUntil',at);
+  if(target.fateSlowUntil===at)target.fateSlowFactor=1-cfg.slow;
+ }
+ return true;
+}
+function fateLaunch(m,f,cfg,p,a,basic=false,offset=R){
+ const where=fateArenaPoint(fateShift(p,a,offset),0,0);
+ const victim=m.combat.active(1-f.side);
+ const damage=f[cfg.magic?'magic':'attack']*cfg.ratio;
+ if(victim&&!basic)victim.lastOffense={damage,magic:!!cfg.magic,projectile:true};
+ m.shots.push({kind:'bossShot',f,fate:cfg,...where,angle:a,side:f.side,born:m.t,left:cfg.range,attack:{damage,magic:!!cfg.magic,projectile:true,skill:!basic},
+   radius:cfg.radius??1.05,speed:cfg.speed??110,width:cfg.width,basic});
+}
+function fateContact(previous,relative,dx,dy,r){
+ const rx=previous.x-relative.x,ry=previous.y-relative.y;
+ const d=dx*dx+dy*dy,b=rx*dx+ry*dy,c=rx*rx+ry*ry-r*r,disc=b*b-d*c;
+ return c<=0?0:d>0&&disc>=0?(-b-Math.sqrt(disc))/d:Infinity;
+}
+function fateCast(m,f,enemy,role){
+ const bench=role==='reserva',cfg=FATE_KITS[f.kind][bench?'bench':'main'];
+ const c=m.combat,side=m.sides[f.side],other=m.sides[1-f.side],carrier=side.team[side.slot];
+ const ready=bench?'fateBenchReady':'fateMainReady';
+ if((f[ready]??0)>m.t+1e-8||!c.present(carrier)||c.blocked(f))return false;
+ f[ready]=m.t+cfg.cd;
+ f.ready=f[ready];
+ c.record('especial',f,enemy,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ const heading=fateAngle(side,other);
+ const moves=m.fateMoves??=[];
+ if(cfg.ward){
+  carrier.fateWard={art:cfg.ward,born:m.t,until:m.t+cfg.duration,source:f,projectile:!!cfg.projectile,capacity:1.2*f.defense};
+ }else if(cfg.traps){
+  const hazards=m.fateTraps??=[];
+  for(const [forward,side] of [[5,-2.4],[19,2.4]]){
+   const p=fateArenaPoint(fateShift(fateShift(other,heading,forward),heading+Math.PI/2,side),8,8);
+   hazards.push({...p,born:m.t,armed:m.t+.32,until:m.t+3.12,r:7,f});
+  }
+ }else if(cfg.portals){
+  const aim={point:null};
+  cfg.portals.forEach((y,i)=>{
+   const place=fateArenaPoint(fateShift(fateShift(side,heading,cfg.offset),heading+Math.PI/2,y),5,6);
+   moves.push({f,carrier,cfg,place,born:m.t,at:m.t+cfg.wind+i*.095,aim});
+  });
+ }else moves.push({f,carrier,cfg,at:m.t+cfg.wind,born:m.t});
+ return true;
+}
+function fateStep(m,previous){
+ const c=m.combat;
+ if(m.fateFx)m.fateFx=m.fateFx.filter(f=>m.t-f.born<.29);
+ if(m.fatePortals)m.fatePortals=m.fatePortals.filter(p=>m.t-p.born<.14);
+ if(m.fateTraps)m.fateTraps=m.fateTraps.filter(z=>{
+  if(m.t>=z.until||!c.alive(z.f))return false;
+  if(m.t+1e-8<z.armed)return true;
+  const to=m.sides[1-z.f.side],target=to.team[to.slot];
+  if(!target||!c.present(target))return true;
+  const [x,y]=m.t-DT<z.armed?[to.x,to.y]:previous[1-z.f.side];
+  const d=fateContact({x,y},z,to.x-x,to.y-y,z.r);
+  if(d>=0&&d<=1){
+   fateHit(m,z.f,target,{ratio:.80,magic:true},to,0,{area:true});
+   return false;
+  }
+  return true;
+ });
+ if(!m.fateMoves?.length)return;
+ const next=[];
+ for(const move of m.fateMoves){
+  const {f,carrier,cfg}=move;
+  if(!c.alive(f)||!c.present(carrier)||c.blocked(f))continue;
+  if(m.t+1e-8<move.at){next.push(move);continue;}
+  const from=m.sides[f.side],to=m.sides[1-f.side],target=to.team[to.slot];
+  if(!target||!c.present(target))continue;
+  const a=move.angle??fateAngle(from,to);
+  if(cfg.gaze||cfg.cut||cfg.branch&&Math.hypot(to.x-from.x,to.y-from.y)<=22){
+   const radius=cfg.gaze?24:18,half=(cfg.gaze?23:38)*Math.PI/180;
+   const heading=cfg.gaze?a:a+(cfg.cut?-7:7)*Math.PI/180;
+   fateEffect(m,cfg.gaze?'rider_olhos':'archer_corte',from,heading,cfg.gaze?null:27,{sector:{radius,half}});
+   if(fateSector(from,heading,to,radius,half))
+    fateHit(m,f,target,cfg.gaze?cfg:{ratio:.64},to,heading,{area:true});
+   if(cfg.follow)next.push({f,carrier,cfg:cfg.follow,at:m.t+.35,born:m.t,angle:a});
+   if(cfg.branch)next.push({f,carrier,cfg:{cut:true},at:m.t+.12,born:m.t,angle:a});
+  }else if(cfg.dash){
+   from.dash={fate:true,art:cfg.dash,cfg,angle:a,born:m.t,speed:cfg.speed,duration:cfg.duration};
+  }else if(move.place){
+   move.aim.point??=fatePoint(to);
+   fateLaunch(m,f,cfg,move.place,fateAngle(move.place,move.aim.point),false,0);
+   (m.fatePortals??=[]).push({...move.place,born:m.t});
+  }else{
+   fateLaunch(m,f,cfg,from,a);
+  }
+ }
+ m.fateMoves=next;
+}
+
+function fateDashEnd(m,f,dash,point,miss){
+ if(miss)fateEffect(m,fateOwner(f)+'_dissipacao',fateShift(point,dash.angle,R),dash.angle,16);
+ if(dash.cfg.boost)f.fateBoostUntil=m.combat.time+1400;
+}
+
+const ovKey=f=>f.kind.slice(3);
+const ovActive=(m,i)=>m.sides[i].team[m.sides[i].slot];
+function ovFx(m,art,p,width,angle=0,extra={}){
+ (m.overlordFx??=[]).push({art,x:p.x,y:p.y,born:m.t,width,angle,...extra});
+}
+function ovStart(m,f,enemy,role){
+ const c=m.combat,bench=role==='reserva',cfg=OVERLORD_KITS[f.kind][bench?'bench':'main'];
+ const limit=bench?'ovBenchReady':'ovMainReady';
+ const side=m.sides[f.side],foe=m.sides[1-f.side],carrier=ovActive(m,f.side);
+ if((f[limit]??0)>m.t+1e-8||!c.present(carrier)||c.blocked(f))return false;
+ f[limit]=m.t+cfg.cd;f.ready=f[limit];f.skillReady=c.time+cfg.cd*1000;
+ c.record('especial',f,enemy,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ if(cfg.ward){
+  carrier.ovWard={f,capacity:cfg.ward*f.defense,born:m.t,until:m.t+cfg.duration,counter:cfg.counter};
+  return true;
+ }
+ const move={f,carrier,cfg,born:m.t,at:m.t+cfg.wind};
+ if(cfg.area&&cfg.area!=='aura'){
+  move.zone=fatePoint(foe);
+  move.angle=fateAngle(side,foe)+(cfg.area==='wall'?Math.PI/2:0);
+ }
+ (m.ovMoves??=[]).push(move);
+ return true;
+}
+function ovWardHit(c,carrier,value){
+ const w=carrier.ovWard,m=c.arena;
+ if(!w||!m||m.t>=w.until||value<=0)return value;
+ const prevented=Math.min(w.capacity,value);
+ if(prevented<=0)return value;
+ w.capacity-=prevented;
+ const side=m.sides[carrier.side];
+ ovFx(m,'albedo_bloqueio',side,17);
+ c.record('protege',w.f,carrier,{absorbed:prevented});
+ note(m,'Albedo · '+Math.round(prevented)+' de dano bloqueado');
+ if(w.counter&&c.present(carrier)&&!c.blocked(carrier)){
+  w.counter=false;
+  const angle=fateAngle(side,m.sides[1-carrier.side]);
+  const cfg={art:'albedo_revide',ratio:1.15,range:40,speed:124,width:19};
+  (m.ovMoves??=[]).push({f:w.f,carrier,cfg,born:m.t,at:m.t+.13,angle});
+ }
+ if(w.capacity<=1e-8)delete carrier.ovWard;
+ return value-prevented;
+}
+function ovLaunch(m,f,carrier,cfg,a,basic=false){
+ const side=m.sides[f.side];
+ const attack={damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,skill:!basic};
+ if(cfg.dash){
+  side.dash={overlord:{f,cfg,carrier},art:cfg.art,born:m.t,angle:a,speed:142,duration:.34,attack};
+  return;
+ }
+ const start=fateArenaPoint(fateShift(side,a,R),0,0);
+ const enemy=ovActive(m,1-f.side);
+ if(enemy&&!basic)enemy.lastOffense={...attack,projectile:true};
+ m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.art,overlord:{f,cfg,carrier},angle:a,born:m.t,...start,
+  left:cfg.range,speed:cfg.speed,radius:cfg.radius??1.15,attack:{...attack,projectile:true}});
+}
+function ovHit(m,{f,cfg,carrier},target,attack,p,a=0){
+ const c=m.combat,start=c.log.length;
+ c.hit(f,target,attack);
+ const hit=c.log.slice(start).find(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id);
+ if(!hit)return false;
+ ovFx(m,ovKey(f)+'_impacto',p,16,a);
+ if(cfg.leech||cfg.allyLeech){
+  const ally=cfg.allyLeech?carrier:f;
+  if(hit.hp>0&&ally.hp<ally.maxHp&&c.present(ally)){
+   const before=ally.hp;
+   c.heal(ally,hit.hp*(cfg.leech??cfg.allyLeech));
+   if(ally.hp>before)ovFx(m,'shalltear_cura',m.sides[ally.side],13,0,{follow:ally});
+  }
+ }
+ if(!c.present(target))return true;
+ if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+ if(cfg.slow){const end=c.time+1400;applyNegative(target,'ovChillUntil',end);}
+ if(cfg.dot){const [ratio,count]=cfg.dot;applyDot(m,f,target,'overlord_hellfire',f.magic*ratio,.55,count);}
+ return true;
+}
+function ovInZone(cfg,zone,a,p){
+ const dx=p.x-zone.x,dy=p.y-zone.y;
+ if(cfg.area==='wall')return Math.abs(dx*Math.cos(a)+dy*Math.sin(a))<=cfg.halfLength&&Math.abs(-dx*Math.sin(a)+dy*Math.cos(a))<=cfg.radius;
+ return Math.hypot(dx,dy)<=cfg.radius;
+}
+function ovStep(m){
+ const c=m.combat;
+ if(m.overlordFx)m.overlordFx=m.overlordFx.filter(x=>m.t-x.born<(x.duration??.34));
+ if(!m.ovMoves?.length)return;
+ // A counter can be queued while the current cast is resolving.
+ const queued=m.ovMoves;
+ m.ovMoves=[];
+ for(const move of queued){
+  const {f,cfg,carrier}=move;
+  if(!c.alive(f)||!c.present(carrier)||c.blocked(f))continue;
+  if(m.t+1e-8<move.at){m.ovMoves.push(move);continue;}
+  const side=m.sides[f.side],other=m.sides[1-f.side],target=ovActive(m,1-f.side);
+  if(!target||!c.present(target))continue;
+  const angle=move.angle??fateAngle(side,other);
+  if(cfg.area){
+   const zone=move.zone??fatePoint(side);
+   ovFx(m,cfg.burst,zone,cfg.area==='wall'?42:cfg.radius*2.28,angle,{cfg});
+   if(ovInZone(cfg,zone,angle,other))
+    ovHit(m,move,target,{area:true,damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic},other,angle);
+   else note(m,cfg.name+' · errou');
+  }else{
+   if(cfg.boost){
+    carrier.ovRushUntil=c.time+900;
+   }
+   ovLaunch(m,f,carrier,cfg,angle);
+  }
+ }
+}
+
+const avKey=f=>f.kind.slice(3);
+function avFx(m,art,p,width,angle=0,extra={}){
+ if(art)(m.avFx??=[]).push({art,...fatePoint(p),width,angle,born:m.t,...extra});
+}
+function avCast(m,f,target,role){
+ const c=m.combat,bench=role==='reserva',cfg=AV_KITS[f.kind][bench?'bench':'main'];
+ if(!cfg)return false;
+ const carrier=ovActive(m,f.side),other=m.sides[1-f.side];
+ const key=bench?'avBenchReady':'avMainReady';
+ if(!c.alive(f)||!c.present(carrier)||c.blocked(f)||(f[key]??0)>m.t+1e-8)return false;
+ f[key]=m.t+cfg.cd;f.ready=f[key];f.skillReady=c.time+cfg.cd*1000;
+ c.record('especial',f,target,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ const q={f,carrier,cfg,born:m.t,at:m.t+cfg.wind};
+ if(cfg.shape==='circle'||cfg.trap)q.p=fatePoint(other);
+ if(cfg.rewind?.position)avStartRewind(m,q);
+ (m.avMoves??=[]).push(q);
+ return true;
+}
+function avShield(m,q){
+ const {f,carrier,cfg}=q;
+ carrier.avWard={f,carrier,cfg,capacity:f.defense*cfg.ward,born:m.t,until:m.t+(cfg.wardTime??cfg.duration)};
+}
+function avBlock(c,carrier,value){
+ const w=carrier.avWard,m=c.arena;
+ if(!m||!w||m.t>=w.until||value<=0)return value;
+ const absorbed=Math.min(value,w.capacity);
+ if(absorbed<=0)return value;
+ w.capacity-=absorbed;
+ c.record('protege',w.f,carrier,{absorbed});
+ avFx(m,avKey(w.f)+'_impacto',m.sides[carrier.side],15);
+ if(w.cfg.counter&&!w.riposted){
+  w.riposted=true;
+  (m.avMoves??=[]).push({f:w.f,carrier,cfg:w.cfg.counter,born:m.t,at:m.t+w.cfg.counter.wait});
+ }
+ if(w.capacity<=1e-8)delete carrier.avWard;
+ return value-absorbed;
+}
+function avDamage(f,cfg,basic=false){
+ return {damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,
+  skill:!basic,ignoreDefense:cfg.pierce??0};
+}
+function avLaunch(m,q,from,angle,basic=false){
+ const {f,cfg}=q,attack=avDamage(f,cfg,basic);
+ if(cfg.dash){
+  from.dash={avulsos:q,art:cfg.shot,born:m.t,angle,speed:cfg.speed,duration:cfg.duration,attack};
+  return;
+ }
+ const p=q.origin??fateShift(from,angle,R);
+ if(p.x<0||p.x>100||p.y<0||p.y>50)return;
+ m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.shot,avulsos:q,angle,born:m.t,...fatePoint(p),left:cfg.range,speed:cfg.speed,radius:cfg.radius,attack:{...attack,projectile:true}});
+}
+function avHit(m,q,target,attack,point,angle){
+ const {f,carrier,cfg}=q,c=m.combat,start=c.log.length;
+ if(!c.present(target))return;
+ c.hit(f,target,attack);
+ if(!c.log.slice(start).some(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id))return;
+ avFx(m,cfg.impact??avKey(f)+'_impacto',point,cfg.impact?23:14,angle);
+ if(q.army&&++q.army.hits===2){
+  const rival=m.sides[target.side];
+  avFx(m,'jinwoo_cruz',rival,21);
+  c.hit(f,target,{damage:f.attack*.65,area:true,skill:true});
+ }
+ if(!c.present(target))return;
+ if(cfg.stun){
+  const end=c.time+cfg.stun;
+  applyNegative(target,'stunUntil',end);
+  if(cfg.freezeArt&&target.stunUntil===end)target.avFreeze={art:cfg.freezeArt,born:m.t,until:end};
+ }
+ if(cfg.exposure)applyNegative(target,'avExposedUntil',c.time+cfg.exposure);
+ if(cfg.slow){
+  const end=c.time+cfg.slow;
+  applyNegative(target,'avSlowUntil',end);
+  if(target.avSlowUntil===end){target.avSlowFactor=1-(cfg.slowFactor??.25);target.avSlowStart=m.t;}
+ }
+ if(cfg.dot){
+  const [key,ratio,period,ticks]=cfg.dot;
+  applyDot(m,f,target,key,f[cfg.magic?'magic':'attack']*ratio,period,ticks);
+ }
+ const mark=fatePoint(m.sides[target.side]);
+ if(cfg.blackFlash)carrier.avBlackFlash={target,until:m.t+1.1,born:m.t};
+
+ if(cfg.volley){
+  for(const [dy,wait] of [[-8,.23],[8,.42]]){
+   const origin=fateArenaPoint({x:mark.x-12*(f.side?-1:1),y:mark.y+dy},4,4);
+   const shot={shot:'kurumi_disparo',ratio:.62,magic:true,range:34,speed:110,radius:1.1};
+   (m.avMoves??=[]).push({f,carrier,cfg:shot,origin,angle:fateAngle(origin,mark),born:m.t,at:m.t+wait});
+  }
+ }
+}
+function avStep(m){
+ if(m.avFx)m.avFx=m.avFx.filter(e=>m.t-e.born<(e.duration??.42));
+ avTemporalStep(m);
+ const pending=m.avMoves;
+ if(!pending?.length)return;
+ const c=m.combat;
+ m.avMoves=[];
+ for(const q of pending){
+  const {f,carrier,cfg}=q;
+  if(!c.alive(f)||!c.present(carrier)||(!q.released&&c.blocked(f)))continue;
+  if(m.t+1e-8<q.at){m.avMoves.push(q);continue;}
+  const here=m.sides[f.side],other=m.sides[1-f.side],target=ovActive(m,1-f.side);
+  if(!target||!c.present(target))continue;
+  const angle=q.angle??fateAngle(here,other);
+  if(cfg.ward)avShield(m,q);
+  if(cfg.rewind&&!cfg.rewind.position)avStartRewind(m,q);
+  if(cfg.army){
+   q.army={hits:0};
+   const mark=fatePoint(other);
+   const origin=fateArenaPoint(fateShift(mark,angle+Math.PI/2*(f.side?-1:1),13),4,4);
+   const wing={shot:'jinwoo_beru',ratio:1.15,range:38,speed:118,radius:2.6};
+   m.avMoves.push({f,carrier,cfg:wing,army:q.army,origin,angle:fateAngle(origin,mark),born:m.t,at:m.t+.32});
+  }
+  if(cfg.trap){
+   (m.avTraps??=[]).push({...q,born:m.t,until:m.t+cfg.trap});
+   continue;
+  }
+  if(cfg.boost){carrier.avBoostUntil=c.time+cfg.boost;carrier.avBoostStart=m.t;}
+  if(cfg.rush){carrier.avRushUntil=c.time+cfg.rush;carrier.avRushStart=m.t;}
+  if(cfg.shape){
+   const p=q.p??fatePoint(here);
+   avFx(m,cfg.burst,p,cfg.radius*(cfg.shape==='sector'?1.16:2.14),cfg.shape==='sector'?angle:0,{cfg,aim:angle});
+   const inside=cfg.shape==='sector'?fateSector(p,angle,other,cfg.radius,cfg.half):Math.hypot(p.x-other.x,p.y-other.y)<=cfg.radius;
+   if(cfg.iceField){
+    (m.avIceFields??=[]).push({...q,p,born:m.t,holdUntil:m.t+cfg.iceField.hold,until:m.t+cfg.iceField.release});
+    const pulse={shape:'circle',radius:cfg.radius,burst:'esdeath_ruptura',ratio:cfg.iceField.ratio,magic:true};
+    m.avMoves.push({f,carrier,p,cfg:pulse,released:true,born:m.t,at:m.t+cfg.iceField.release});
+   }
+   if(cfg.pulse)m.avMoves.push({f,carrier,p,cfg:cfg.pulse,born:m.t,at:m.t+cfg.pulse.wait});
+   if(inside)avHit(m,q,target,{...avDamage(f,cfg),area:true},other,angle);
+   else note(m,(cfg.name??f.skill)+' · errou');
+  }
+  if(cfg.shot)avLaunch(m,q,here,angle);
+ }
+}
+
+function avStartRewind(m,{f,carrier,cfg}){
+ const time=cfg.rewind,side=m.sides[carrier.side];
+ const checkpoint={x:side.x,y:side.y,vx:side.vx,vy:side.vy};
+ carrier.avRewind={f,...time,checkpoint,hp:carrier.hp,start:m.t,until:m.t+time.delay};
+}
+function avFieldsHold(m,shot){
+ const holds=m.avIceFields;
+ if(!holds?.length||!shot.attack?.projectile)return false;
+ return holds.some(z=>z.f.side!==shot.side&&m.t<z.holdUntil&&Math.hypot(z.p.x-shot.x,z.p.y-shot.y)<=z.cfg.radius);
+}
+function avTemporalStep(m){
+ const c=m.combat;
+ if(m.avIceFields?.length)m.avIceFields=m.avIceFields.filter(z=>m.t<z.until);
+ if(m.avTraps?.length)m.avTraps=m.avTraps.filter(q=>{
+  if(m.t>=q.until||!c.alive(q.f)||!c.present(q.carrier))return false;
+  const target=ovActive(m,1-q.f.side),other=m.sides[1-q.f.side];
+  if(!target||!c.present(target)||Math.hypot(q.p.x-other.x,q.p.y-other.y)>q.cfg.radius)return true;
+  avFx(m,'esdeath_ruptura',q.p,2.14*q.cfg.radius,0,{cfg:{shape:'circle',radius:q.cfg.radius}});
+  avHit(m,{...q,cfg:q.cfg.trapHit},target,{...avDamage(q.f,q.cfg.trapHit),area:true},other,0);
+  return false;
+ });
+ for(const side of m.sides){
+  const u=side.team[side.slot];
+  if(!u||!c.present(u))continue;
+  avResolveDalet(m,side,u);
+  avSeekFlash(m,side,u);
+ }
+}
+function avResolveDalet(m,side,u){
+ const rewind=u.avRewind;
+ if(!rewind||m.t+1e-8<rewind.until)return;
+ delete u.avRewind;
+ const old=fatePoint(side),other=m.sides[1-u.side],c=m.combat;
+ const amount=Math.min(Math.max(0,rewind.hp-u.hp)*rewind.ratio,u.maxHp*rewind.cap);
+ if(amount>0)c.heal(u,amount);
+ if(rewind.position&&Math.hypot(other.x-rewind.checkpoint.x,other.y-rewind.checkpoint.y)>=2*R){
+  Object.assign(side,rewind.checkpoint);
+  delete side.dash;
+  avFx(m,'kurumi_dalet',old,18);
+ }
+ if(rewind.position||amount>0)avFx(m,'kurumi_dalet',side,21,0,{follow:u});
+ if(amount>0)note(m,'Dalet · '+Math.round(amount)+' PV recuperados');
+}
+function avSeekFlash(m,side,u){
+ const mark=u.avBlackFlash;
+ if(!mark)return;
+ const c=m.combat,other=m.sides[1-u.side];
+ if(m.t>=mark.until||!c.present(mark.target)){delete u.avBlackFlash;return;}
+ if(c.blocked(u)||side.dash||Math.hypot(side.x-other.x,side.y-other.y)>18)return;
+ delete u.avBlackFlash;
+ const cfg={name:'Black Flash',wind:.14,charge:'yuji_black_charge',dash:true,shot:'yuji_black_dash',
+  impact:'yuji_black_impacto',ratio:1.35,speed:154,duration:.19};
+ (m.avMoves??=[]).push({f:u,carrier:u,cfg,born:m.t,at:m.t+cfg.wind});
+ note(m,'Yuji · Black Flash');
+}
+
 function arenaCast(m,f,enemy,role){
   if(singularSkills[f.kind])return castSingular(m,f,role);
+  if(AV_KITS[f.kind])return avCast(m,f,enemy,role);
+  if(OVERLORD_KITS[f.kind])return ovStart(m,f,enemy,role);
+  if(FATE_KITS[f.kind])return fateCast(m,f,enemy,role);
+  if(chainsawKits[f.kind])return castChainsaw(m,f,enemy,role);
+  if(slayerKits[f.kind])return queueSlayer(m,f,enemy,role);
+  if(f.kind==='world_muzan')return queueMuzan(m,f,enemy,role);
   if(bossKits[f.kind])return queueBossMove(m,f,enemy,role);
   if(divineIds.has(f.kind))return divineCast(m,f,enemy,role);
   if(thirdKits[f.kind])return thirdCast(m,f,enemy,role);
@@ -2073,10 +2730,21 @@ function fireBatch(m,f,art,attack,range,speed,origin){
   if(attack.skill!==false&&!attack.echo&&!attack.reflected){
     const target=to.team[to.slot];if(target)target.lastOffense={...attack,projectile:true,damage:attack.damage??f.attack};
   }
+  if(art==='makima_basico'){
+    launchChainsaw(m,f,from,angle,{art,impact:'makima_ruptura',magic:true,ratio:1,range,speed},true);
+    return;
+  }
+  if(art==='slayer_kokushibo_basic'){
+    const ux=Math.cos(angle),uy=Math.sin(angle);
+    m.shots.push({kind:'bossShot',f,side:f.side,art,slayer:{f,basic:true},angle,born:m.t,
+      x:Math.max(0,Math.min(100,from.x+R*ux)),y:Math.max(0,Math.min(50,from.y+R*uy)),
+      left:range,radius:1.4,speed,attack:{...attack,projectile:true}});
+    return;
+  }
   m.shots.push({kind:'batch',basic:attack.skill===false,art,angle,side:f.side,f,born:m.t,speed,range,radius:projectileRadius[art]??(art==='saitama_soco'?3.2:1),
     x:from.x+(origin?0:R)*Math.cos(angle),y:from.y+(origin?0:R)*Math.sin(angle),attacks:[attack]});
 }
-const mageShots={div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
+const mageShots={av_itachi:'itachi_shuriken',av_kurumi:'kurumi_disparo',av_esdeath:'esdeath_lanca',av_atem:'atem_carta',ov_ainz:'ainz_dardo',ov_demiurge:'demiurge_chama',fate_rin:'rin_gema',fate_gilgamesh:'gil_espada',csm_makima:'makima_basico',slayer_kokushibo:'slayer_kokushibo_basic',div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
 const projectileRadius={asta_corte:2.6,asta_retorno:2,madara_disparo:2,yuno_disparo:1.8,shanks_corte:2.6,broly_onda:2.4,blast_disparo:2,luffy_chicote:2.6,mob_descarga:2.4,vegeta_feixe:2.4,kaido_sopro:3.0,benimaru_corte:2.7,veldora_raio:1.8,luminous_lanca:1.8,anos_fonte:2.1,meliodas_corte:3,meruem_esfera:2.4,meruem_lamina:2,beerus_hakai:5.2,beerus_basico:1.1,kaguya_basico:1.0,shinra_golpe:2.3};
 function quakeRadius(age){return [3,8,14,18][Math.min(3,Math.floor(Math.max(0,age)/.06))]}
 function quakeContact(m,q,victim,position){
@@ -2104,6 +2772,7 @@ function resolveShots(m,previous){
       s.traveled=(s.traveled??0)+distance;
       return s.traveled<s.range;
     }
+    if(avFieldsHold(m,s))return true;
     if(s.kind==='bossShot')return stepBossShot(m,s,victim,other,previous);
     if(s.kind==='echoArea'){
       const age=m.t-s.born;if(age<.16)return true;
@@ -2258,7 +2927,7 @@ function stepDots(m,target){
   for(const [key,state] of target.dots??[]){
     if(!m.combat.present(target)||!m.combat.alive(state.source)){target.dots.delete(key);continue}
     if(m.t+1e-8<state.next)continue;
-    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:key!=='dot_sangramento',damage:state.damage});
+    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:!['dot_sangramento','tanjiro_brasas','inosuke_ferida','denji_ferida','akame_maldicao'].includes(key),damage:state.damage});
     state.lastTick=m.t;state.next+=state.period;
     if(--state.count===0||!m.combat.present(target))target.dots.delete(key);
   }
@@ -2336,7 +3005,12 @@ function stepDuel(m){
     const speed=s.dash.speed??110;
     const dist=Math.min(speed*DT,wallX,wallY);
     s.x+=dist*ux;s.y+=dist*uy;
-    if(dist<speed*DT||m.t-s.dash.born>=(s.dash.duration??.4))delete s.dash;
+    if(dist<speed*DT||m.t-s.dash.born>=(s.dash.duration??.4)){
+      if(s.dash.avulsos)s.avDashEnd=s.dash;
+      if(s.dash.overlord)s.ovDashEnd=s.dash;
+      if(s.dash.fate)s.fateDashEnd=s.dash;
+      delete s.dash;
+    }
   });
   secondStep(m,previous);waterStep(m,previous);
   charging.forEach((dash,i)=>{
@@ -2350,7 +3024,28 @@ function stepDuel(m){
     s.x=x+t*(s.x-x);s.y=y+t*(s.y-y);
     delete s.dash;
     const flash={kind:'rei',x:(s.x+ox+t*(o.x-ox))/2,y:(s.y+oy+t*(o.y-oy))/2,time:m.t,angle:dash.angle};
-    if(dash.art==='dio_investida')strikeSingularDash(m,active[i],enemy,dash,flash);
+    if(dash.avulsos){
+      delete s.avDashEnd;
+      avHit(m,dash.avulsos,enemy,{...dash.attack,dash:true},flash,dash.angle);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.overlord){
+      delete s.ovDashEnd;
+      ovHit(m,dash.overlord,enemy,{...dash.attack,dash:true},flash,dash.angle);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.fate){
+      delete s.fateDashEnd;
+      fateHit(m,active[i],enemy,dash.cfg,flash,dash.angle,{dash:true});
+      fateDashEnd(m,active[i],dash,s,false);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.slayer)slayerHit(m,dash.slayer,enemy,{...dash.attack,dash:true},flash,dash.angle);
+    else if(dash.chainsaw)chainsawHit(m,dash.chainsaw,enemy,{...dash.attack,dash:true},flash,dash.angle);
+    else if(dash.art==='dio_investida')strikeSingularDash(m,active[i],enemy,dash,flash);
     else if(dash.art==='boss_arlong_dash')bossHit(m,active[i],enemy,{...dash.attack,dash:true},flash,dash.angle);
     else{
       const start=combat.log.length;
@@ -2364,6 +3059,23 @@ function stepDuel(m){
   for(const [i,dash] of charging.entries()){
     if(dash?.art==='dio_investida'&&!m.sides[i].dash&&!m.singularFx.some(e=>e.art==='dio_stand_muda'&&e.born===m.t))
       singularFx(m,'dio_stand_recuo',m.sides[i],.275,{angle:dash.angle,stand:true});
+  }
+  for(const [i,s] of m.sides.entries()){
+    if(!s.fateDashEnd)continue;
+    fateDashEnd(m,active[i],s.fateDashEnd,s,true);
+    delete s.fateDashEnd;
+  }
+  for(const side of m.sides){
+    const dash=side.ovDashEnd;
+    if(!dash)continue;
+    ovFx(m,'shalltear_dissipacao',side,16,dash.angle);
+    delete side.ovDashEnd;
+  }
+  for(const side of m.sides){
+    const dash=side.avDashEnd;
+    if(!dash)continue;
+    avFx(m,avKey(dash.avulsos.f)+'_dissipacao',side,14,dash.angle);
+    delete side.avDashEnd;
   }
   contact=contact||separateBalls(a,b);
   if(contact&&(m.t>=m.contact||active.some(f=>basicAcceleration(m,f)<1&&(f.contactReady??0)<=m.t))){
@@ -2390,13 +3102,26 @@ function stepDuel(m){
   }
   for(const f of active){
     if(!combat.present(f)||combat.blocked(f)||!mageShots[f.kind]||f.nextBasic>combat.time)continue;
-    const range=f.kind==='div_king'||f.kind==='m_byakuya'?36:f.kind==='m2_frieren'?40:thirdKits[f.kind]?38:110;
+    const range=AV_KITS[f.kind]?.basic?.range??OVERLORD_KITS[f.kind]?.basic?.range??FATE_KITS[f.kind]?.basic?.range??(f.kind==='slayer_kokushibo'?45:f.kind==='div_king'||f.kind==='m_byakuya'?36:f.kind==='m2_frieren'?40:thirdKits[f.kind]?38:110);
     if(range<110&&Math.hypot(a.x-b.x,a.y-b.y)>range)continue;
     f.nextBasic=combat.time+f.interval*basicAcceleration(m,f);
     if(spendLostAction(m,f))continue;
     f.actions++;
     markBasic(m,f,m.sides[1-f.side]);
-    fireBatch(m,f,mageShots[f.kind],{magic:true,skill:false,damage:f.magic*(f.kind==='div_king'?divineBalance.king.basic:1)},range,78);
+    if(AV_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      avLaunch(m,{f,carrier:f,cfg:AV_KITS[f.kind].basic},from,fateAngle(from,to),true);
+      continue;
+    }
+    if(OVERLORD_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      ovLaunch(m,f,f,OVERLORD_KITS[f.kind].basic,fateAngle(from,to),true);
+      continue;
+    }
+    if(FATE_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      fateLaunch(m,f,FATE_KITS[f.kind].basic,from,fateAngle(from,to),true);
+    }else fireBatch(m,f,mageShots[f.kind],{magic:true,skill:false,damage:f.magic*(f.kind==='div_king'?divineBalance.king.basic:1)},range,78);
   }
   for(const f of active){
     if(!combat.present(f))continue;
@@ -2411,6 +3136,12 @@ function stepDuel(m){
   stepSingular(m,previous);
   resolveShots(m,previous);
   stepBossMoves(m);
+  stepSlayerMoves(m);
+  stepChainsaw(m);
+  if(m.ovMoves?.length||m.overlordFx?.length)ovStep(m);
+  if(m.avMoves?.length||m.avFx?.length||m.avTraps?.length||m.avIceFields?.length||active.some(u=>u.avRewind||u.avBlackFlash))avStep(m);
+  if(m.fateMoves||m.fateTraps||m.fateFx)fateStep(m,previous);
+  stepMuzan(m);
   stepConstellations(m);
   for(const e of m.elasticReturns.splice(0))fireBatch(m,e.f,e.art??'luffy_chicote',e.attack,105,112,e);
   for(const {f,attack} of m.reflections.splice(0))fireBatch(m,f,'accelerator_reflexo',attack,110,110);
@@ -2497,4 +3228,4 @@ function stepDuel(m){
     note(m,'Tempo esgotado · decisão pela média das frações de PV restantes.');
   }
 }
-export {collisionBonus,collisionPower,createDuel,finishDuel,stepDuel,pucciMultiplier,bossKits,BOSS_FINISH_FX};
+export {avFieldsHold,collisionBonus,collisionPower,createDuel,finishDuel,stepDuel,pucciMultiplier,bossKits,BOSS_FINISH_FX};

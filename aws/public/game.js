@@ -104,10 +104,51 @@ export const WORLDS = [
     ],
     elite:{"name": "Rei do Mar Profundo", "level": 101, "base": [425, 33, 16, 16]},
     boss:{"name": "Boros", "level": 102, "base": [628, 38, 18, 18], "kind": "freeza-boss", "color": "Vermelho"},
-  }
+  },
+  {
+    name:"Castelo Infinito", universe:"Demon Slayer", art:"11-castelo-infinito",
+    areas:[
+      {"name": "Salões suspensos", "enemy": "Oni do labirinto", "color": "Roxo", "levels": [101, 103], "unlock": 100, "base": [153, 18, 10, 10], "description": "Enfrente oni do labirinto para avançar."},
+      {"name": "Escadarias sem fim", "enemy": "Oni espadachim", "color": "Vermelho", "levels": [104, 106], "unlock": 104, "base": [222, 24, 12, 12], "description": "Enfrente oni espadachim para avançar."},
+      {"name": "Câmara da Lua Superior", "enemy": "Oni ancestral", "color": "Preto", "levels": [107, 110], "unlock": 107, "base": [295, 29, 15, 15], "description": "Vença 115 encontros nesta área para liberar Muzan Kibutsuji."},
+    ],
+    elite:{"name": "Guardião da Lua Superior", "level": 109, "base": [429, 33, 16, 16], "color": "Roxo"},
+    boss:{"name": "Muzan Kibutsuji", "level": 112, "base": [638, 38, 18, 18], "kind": "world_muzan", "arenaKind": "world_muzan", "skill": "Costelas do Castelo", "color": "Roxo"},
+  },
+  {
+    name:"Inferno das Portas", universe:"Chainsaw Man", art:"12-inferno-das-portas",
+    areas:[
+      {"name": "Campo de portas", "enemy": "Demônio errante", "color": "Laranja", "levels": [111, 113], "unlock": 110, "base": [153, 18, 10, 10], "description": "Enfrente demônio errante para avançar."},
+      {"name": "Portas sem saída", "enemy": "Demônio perseguidor", "color": "Roxo", "levels": [114, 116], "unlock": 114, "base": [222, 24, 12, 12], "description": "Enfrente demônio perseguidor para avançar."},
+      {"name": "Planície sem sol", "enemy": "Sombra do Inferno", "color": "Preto", "levels": [117, 120], "unlock": 117, "base": [295, 29, 15, 15], "description": "Vença 125 encontros nesta área para liberar Demônio da Escuridão."},
+    ],
+    elite:{"name": "Sentinela das Portas", "level": 119, "base": [445, 35, 16, 16], "color": "Preto"},
+    boss:{"name": "Demônio da Escuridão", "level": 122, "base": [674, 40, 20, 20], "kind": "world_escuridao", "arenaKind": "world_escuridao", "skill": "Mãos da Escuridão", "color": "Preto"},
+  },
+  {
+    name:"Fuyuki", universe:"Fate/stay night", art:"13-fuyuki",
+    areas:[
+      {name:"Margens de Fuyuki",enemy:"Rin Tohsaka",color:"Vermelho",levels:[121,123],unlock:120,base:[153,18,10,10],description:"Enfrente Rin Tohsaka para avançar."},
+      {name:"Ponte Vermelha",enemy:"Lancer",color:"Azul",levels:[124,126],unlock:124,base:[222,24,12,12],description:"Enfrente Lancer para avançar."},
+      {name:"Distrito do Graal",enemy:"Rider",color:"Roxo",levels:[127,130],unlock:127,base:[295,29,15,15],description:"Vença 135 encontros para liberar Gilgamesh."}
+    ],
+    elite:{name:"Archer",level:129,base:[445,35,16,16],color:"Preto"},
+    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[710,42,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
+  },
+  {
+    name:"Anfiteatro de Nazarick", universe:"Overlord", art:"14-anfiteatro-de-nazarick",
+    areas:[
+      {name:"Entrada do Anfiteatro",enemy:"Aura Bella Fiora",color:"Verde",levels:[131,133],unlock:130,base:[172,20,11,11],description:"Enfrente Aura Bella Fiora para avançar."},
+      {name:"Galeria dos Guardiões",enemy:"Cocytus",color:"Azul",levels:[134,136],unlock:134,base:[246,27,13,13],description:"Enfrente Cocytus para avançar."},
+      {name:"Arena de Nazarick",enemy:"Shalltear Bloodfallen",color:"Vermelho",levels:[137,140],unlock:137,base:[321,32,16,16],description:"Vença 145 encontros para liberar Ainz."}
+    ],
+    elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
+    boss:{name:"Ainz Ooal Gown",level:142,base:[745,45,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
+  },
 ];
 export const worldOf = state=>WORLDS[state.world??0];
-export const levelCap = state=>10*(1+(state.unlocked??0));
+export const MAX_LEVEL=WORLDS.length*10;
+export const levelCap = state=>Math.min(MAX_LEVEL,10*(1+(state.unlocked??0)));
 export const COLORS = {Verde:'#71dd9f',Laranja:'#ffab68',Amarelo:'#f5d66c',Azul:'#83baff',Branco:'#ecebff',Roxo:'#cc95ff',Rosa:'#f592bc',Preto:'#a8a2be',Vermelho:'#ff8290',Turquesa:'#70e1da',Dourado:'#ffe28a'};
 export const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular'];
 // PV, ataque, magia, defesa, resistência e velocidade no nível 1, antes da função.
@@ -128,6 +169,30 @@ const roster = [
   ['dio-over-heaven','DIO Over Heaven',9,'Roxo','Combatente','singular_dio','Sobrescrita da Realidade',['Equipe',{attack:18,magic:12}],'ap-dio-over-heaven','JoJo'],
   ['goku-xeno-limite-rompido','Goku Xeno',9,'Vermelho','Mágico','singular_xeno','Kamehameha do Limite Rompido',['Equipe',{magic:20,speed:8}],'ap-goku-xeno-limite-rompido','Dragon Ball'],
   ['saitama-eco-do-futuro','Saitama · Eco do Futuro',9,'Dourado','Combatente','singular_saitama','Soco de Dois Tempos',['Equipe',{attack:20,hp:12}],'ap-saitama-eco-do-futuro','One Punch Man'],
+  ["ainz","Ainz Ooal Gown",8,"Preto","Mágico","ov_ainz","Fallen Down",["Overlord",{"magic":18}],"ap-ainz","Overlord"],
+  ["albedo","Albedo",7,"Branco","Guardião","ov_albedo","Guarda de Nazarick",["Overlord",{"defense":15}],"ap-albedo","Overlord"],
+  ["shalltear","Shalltear Bloodfallen",7,"Vermelho","Combatente","ov_shalltear","Spuit Lance",["Overlord",{"attack":15}],"ap-shalltear","Overlord"],
+  ["cocytus","Cocytus",6,"Azul","Combatente","ov_cocytus","God Slaying Emperor Blade",["Overlord",{"attack":12}],"ap-cocytus","Overlord"],
+  ["demiurge","Demiurge",5,"Laranja","Mágico","ov_demiurge","Hellfire Wall",["Overlord",{"magic":10}],"ap-demiurge","Overlord"],
+  ["aura","Aura Bella Fiora",4,"Verde","Suporte","ov_aura","Comando de Fen",["Overlord",{"speed":8}],"ap-aura","Overlord"],
+  ["saber","Saber · Artoria",7,"Branco","Guardião","fate_saber","Excalibur",["Fate/stay night",{"defense":15}],"ap-saber","Fate/stay night"],
+  ["archer","Archer · EMIYA",6,"Preto","Combatente","fate_archer","Projeção",["Fate/stay night",{"attack":12}],"ap-archer","Fate/stay night"],
+  ["rin","Rin Tohsaka",3,"Vermelho","Mágico","fate_rin","Campo de Gemas",["Fate/stay night",{"magic":8}],"ap-rin","Fate/stay night"],
+  ["lancer","Lancer · Cú Chulainn",4,"Azul","Combatente","fate_lancer","Gáe Bolg",["Fate/stay night",{"speed":8}],"ap-lancer","Fate/stay night"],
+  ["rider","Rider · Medusa",5,"Roxo","Suporte","fate_rider","Olhos Místicos e Bellerophon",["Fate/stay night",{"magic":10}],"ap-rider","Fate/stay night"],
+  ["gilgamesh","Gilgamesh",8,"Dourado","Mágico","fate_gilgamesh","Gate of Babylon",["Fate/stay night",{"magic":18}],"ap-gilgamesh","Fate/stay night"],
+  ["makima", "Makima", 8, "Roxo", "Mágico", "csm_makima", "Bang!", ["Chainsaw Man", {"magic": 18}], "ap-makima", "Chainsaw Man"],
+  ["aki", "Aki Hayakawa", 6, "Azul", "Combatente", "csm_aki", "Kon", ["Chainsaw Man", {"attack": 12}], "ap-aki", "Chainsaw Man"],
+  ["pistola", "Demônio Pistola", 7, "Preto", "Combatente", "csm_pistola", "Salva do Pânico", ["Chainsaw Man", {"attack": 16}], "ap-pistola", "Chainsaw Man"],
+  ["denji", "Denji · Chainsaw Man", 5, "Laranja", "Combatente", "csm_denji", "Corte da Motosserra", ["Chainsaw Man", {"attack": 10}], "ap-denji", "Chainsaw Man"],
+  ["power", "Power", 3, "Vermelho", "Combatente", "csm_power", "Martelo de Sangue", ["Chainsaw Man", {"attack": 8}], "ap-power", "Chainsaw Man"],
+  ["kobeni", "Kobeni Higashiyama", 1, "Rosa", "Combatente", "csm_kobeni", "Reflexo de Sobrevivência", ["Chainsaw Man", {"attack": 6}], "ap-kobeni", "Chainsaw Man"],
+  ["yoriichi", "Yoriichi Tsugikuni", 8, "Vermelho", "Combatente", "slayer_yoriichi", "Décima Terceira Forma", ["Demon Slayer", {"attack": 18}], "ap-yoriichi", "Demon Slayer"],
+  ["muzan", "Muzan Kibutsuji", 7, "Preto", "Guardião", "slayer_muzan", "Flagelos do Progenitor", ["Demon Slayer", {"hp": 16, "resistance": 10}], "ap-muzan", "Demon Slayer"],
+  ["kokushibo", "Kokushibo", 7, "Roxo", "Mágico", "slayer_kokushibo", "Luas da Noite Eterna", ["Demon Slayer", {"magic": 16}], "ap-kokushibo", "Demon Slayer"],
+  ["tanjiro", "Tanjiro Kamado", 5, "Turquesa", "Combatente", "slayer_tanjiro", "Dança do Deus do Fogo", ["Demon Slayer", {"attack": 10}], "ap-tanjiro", "Demon Slayer"],
+  ["zenitsu", "Zenitsu Agatsuma", 3, "Amarelo", "Combatente", "slayer_zenitsu", "Trovão e Relâmpago", ["Demon Slayer", {"attack": 8}], "ap-zenitsu", "Demon Slayer"],
+  ["inosuke", "Inosuke Hashibira", 2, "Azul", "Combatente", "slayer_inosuke", "Presas da Fera", ["Demon Slayer", {"attack": 7}], "ap-inosuke", "Demon Slayer"],
   ["hoova-shisui","Hoova · Shisui Uchiha",6,"Verde","Mágico","koto","Kotoamatsukami",["Verde",{magic:15,speed:8}],"ap-hoova-shisui","Naruto"],
   ["zawa-cheon","Zawa · Cheon Yeo Woon",7,"Roxo","Combatente","demonSword","Espada do Demônio Celestial",["Roxo",{attack:20,speed:8}],"ap-zawa-cheon","Nano Machine"],
   ["careca-kumagawa","Careca · Kumagawa Misogi",8,"Preto","Suporte","fiction","All Fiction",["Equipe",{magic:18,resistance:10}],"ap-careca-kumagawa","Medaka Box"],
@@ -280,12 +345,62 @@ const roster = [
   ["ultimate-madoka", "Madoka Kaname · Ultimate Madoka", 8, "Rosa", "Suporte", "ward", "Lei dos Ciclos", ["Suporte", {"hp": 8}], "ap-ultimate-madoka", "Madoka Magica"],
   ["eternal-sailor-moon", "Eternal Sailor Moon", 8, "Branco", "Suporte", "heal", "Luz da Lua Eterna", ["Suporte", {"hp": 8}], "ap-eternal-sailor-moon", "Sailor Moon"],
   ["anos-voldigoad", "Anos Voldigoad", 7, "Preto", "Mágico", "beam", "Destruição da Fonte", ["Mágico", {"magic": 8}], "ap-anos-voldigoad", "The Misfit of Demon King Academy"],
+  ["sung-jinwoo","Sung Jinwoo",8,"Roxo","Combatente","av_jinwoo","Erga-se · Exército das Sombras",["Solo Leveling",{"attack":18}],"ap-sung-jinwoo","Solo Leveling"],
+  ["itachi","Itachi Uchiha",7,"Vermelho","Mágico","av_itachi","Amaterasu",["Naruto",{"magic":15}],"ap-itachi","Naruto"],
+  ["lelouch","Lelouch",6,"Roxo","Suporte","av_lelouch","Geass · Obediência Absoluta",["Code Geass",{"resistance":12}],"ap-lelouch","Code Geass"],
+  ["kurumi","Kurumi Tokisaki",8,"Preto","Mágico","av_kurumi","Zafkiel · Ciclo Temporal",["Date A Live",{"magic":18}],"ap-kurumi","Date A Live"],
+  ["esdeath","Esdeath",8,"Azul","Mágico","av_esdeath","Mahapadma · Prisão de Gelo",["Akame ga Kill!",{"magic":18}],"ap-esdeath","Akame ga Kill!"],
+  ["akame","Akame",7,"Vermelho","Combatente","av_akame","Murasame · Corte da Maldição",["Akame ga Kill!",{"attack":15}],"ap-akame","Akame ga Kill!"],
+  ["itadori-modulo","Yuji Itadori · Módulo",8,"Vermelho","Combatente","av_yuji","Sangue Perfurante · Black Flash",["Jujutsu Kaisen",{"attack":18}],"ap-itadori-modulo","Jujutsu Kaisen"],
+  ["geralt","Geralt de Rívia",6,"Branco","Combatente","av_geralt","Igni",["The Witcher",{"attack":12}],"ap-geralt","The Witcher"],
+  ["baki","Baki Hanma",6,"Vermelho","Combatente","av_baki","Cockroach Dash",["Baki",{"attack":12}],"ap-baki","Baki"],
+  ["yujiro","Yujiro Hanma",7,"Preto","Combatente","av_yujiro","Costas Demoníacas · Golpe do Ogro",["Baki",{"attack":15}],"ap-yujiro","Baki"],
+  ["pickle","Pickle",6,"Verde","Guardião","av_pickle","Investida Primitiva",["Baki",{"defense":12}],"ap-pickle","Baki"],
+  ["alternatter-atem","Atem",7,"Dourado","Mágico","av_atem","Ataque básico",["Yu-Gi-Oh!",{"magic":15}],"ap-alternatter-atem","Yu-Gi-Oh!"],
+  ["demon-toriko","Toriko",7,"Laranja","Combatente","tribute_toriko","Ataque básico",["Toriko",{"attack":15}],"ap-demon-toriko","Toriko"],
+  ["sword-kim-dokja","Kim Dokja",8,"Preto","Suporte","tribute_kim","Cura de apoio",["Omniscient Reader",{"resistance":18}],"ap-sword-kim-dokja","Omniscient Reader"],
 ];
 const approvedArt = {
   'dio-over-heaven':'dio-over-heaven',
   'goku-xeno-limite-rompido':'goku-xeno-limite-rompido',
   'saitama-eco-do-futuro':'saitama-eco-do-futuro',
 "hoova-shisui":"hoova-shisui","zawa-cheon":"zawa-cheon","careca-kumagawa":"careca-kumagawa",
+  "sung-jinwoo":"sung-jinwoo",
+  "itachi":"itachi",
+  "lelouch":"lelouch",
+  "kurumi":"kurumi",
+  "esdeath":"esdeath",
+  "akame":"akame",
+  "itadori-modulo":"itadori-modulo",
+  "geralt":"geralt",
+  "baki":"baki",
+  "yujiro":"yujiro",
+  "pickle":"pickle",
+  "alternatter-atem":"alternatter-atem",
+  "demon-toriko":"demon-toriko",
+  "sword-kim-dokja":"sword-kim-dokja",
+  "ainz":"ainz",
+  "albedo":"albedo",
+  "shalltear":"shalltear",
+  "cocytus":"cocytus",
+  "demiurge":"demiurge",
+  "aura":"aura",
+  "saber":"saber",
+  "archer":"archer",
+  "rin":"rin",
+  "lancer":"lancer",
+  "rider":"rider",
+  "gilgamesh":"gilgamesh",
+  "makima":"makima",
+  "aki":"aki",
+  "pistola":"pistola",
+  "denji":"denji",
+  "power":"power",
+  "kobeni":"kobeni",
+  "yoriichi":"yoriichi", "muzan":"muzan", "kokushibo":"kokushibo",
+  "tanjiro":"tanjiro",
+  "zenitsu":"zenitsu",
+  "inosuke":"inosuke",
   "yamcha": "yamcha",
   "bulma": "bulma",
   "piccolo": "piccolo",
@@ -454,6 +569,44 @@ export const SKILL_EFFECTS = {
   singular_xeno:'Arena: um feixe de 215% da Magia e dois fragmentos de 55%. No banco, abre duas fendas com feixes de 85% da Magia cada.',
   singular_saitama:'Arena: soco de 190% do Ataque com eco de 130%. No banco, arma uma zona de defesa e dispara uma contraonda de 155% do Ataque.',
 
+  av_jinwoo:"Igris parte da bola após 320 ms por 145% do Ataque. Beru surge no flanco 320 ms depois por 115%. Ambos fixam suas direções quando Igris parte. Se os dois acertarem, o segundo contato causa mais 65%. Recarga de 10 s. Banco · Beru protege o aliado após 200 ms com escudo de 115% da Defesa de Jinwoo por até 2,6 s. O primeiro bloqueio arma uma investida de 105% do Ataque que sai da bola aliada 180 ms depois. A direção é definida no disparo. Recarga de 12 s.",
+  av_itachi:"Marca um círculo fixo de raio 11 e inflama após 430 ms. Quem estiver dentro sofre 100% da Magia e 4 pulsos de 22% a cada 550 ms. Recarga de 10 s. Básico de 100% da Magia. Banco · Espelho de Yata cobre o aliado com 120% da Defesa de Itachi por até 2,4 s. Entra após 150 ms e recarrega em 13 s.",
+  av_lelouch:"Após 300 ms, o sigilo segue em linha reta. Se conectar, paralisa por 650 ms e o alvo recebe 18% a mais de dano por 2,7 s. Recarga de 11 s. Banco · Ordem de Zero entra após 180 ms e aumenta em 20% o dano do aliado por 3 s. Recarga de 12 s.",
+  av_kurumi:"Aleph acelera Kurumi em 38% por 2,65 s desde a ativação. Zayin parte após 380 ms, causa 135% da Magia e para o alvo por 620 ms no contato. Dois tiros fixos de 62% da Magia saem de pontos laterais marcados no contato. No fim do ciclo, Dalet retorna Kurumi à posição e velocidade salvas quando houver espaço, e recupera 65% dos PV líquidos perdidos no intervalo, até 22% dos PV máximos. Recarga de 11 s. Básico de 100% da Magia. Banco · Dalet registra os PV do aliado após 230 ms, acelera sua bola em 20% por 2,05 s e depois recupera 75% dos PV líquidos perdidos nessa janela, até 24% dos PV máximos. Recarga de 12 s.",
+  av_esdeath:"Após 520 ms, abre uma prisão de raio 17 no ponto marcado. O primeiro pulso causa 110% da Magia e congela o alvo pego por 820 ms. A prisão também segura os projéteis adversários que estiverem dentro por essa janela. O gelo estilhaça 1,10 s após abrir e causa mais 125% da Magia se o alvo ainda estiver no círculo. Recarga de 12 s. Básico de 100% da Magia. Banco · A armadilha arma após 240 ms no ponto marcado e dura até 2,6 s. O primeiro inimigo que entrar em raio 9 sofre 120% da Magia e perde 35% de velocidade por 1,6 s. Recarga de 11 s.",
+  av_akame:"Após 230 ms, Akame investe em linha reta. O contato causa 150% do Ataque e uma maldição de 3 pulsos de 15% a cada 500 ms. Recarga de 8 s. Banco · O corte sai da bola aliada após 200 ms e causa 90% do Ataque e 2 pulsos de 10% no contato. Recarga de 11 s.",
+  av_yuji:"Após 350 ms, lança Sangue Perfurante em linha reta por 180% do Ataque. No contato abre uma janela de 1,10 s: se Yuji chegar a 18 unidades da bola atingida, prepara por 140 ms um Black Flash de 135% do Ataque, que só acerta no contato da investida. Recarga de 9 s. Banco · Desmantelar marca uma área fixa de raio 10. O primeiro corte resolve após 300 ms por 110% do Ataque e o segundo 280 ms depois por 90%, com teste de acerto a cada pulso. Recarga de 11 s.",
+  av_geralt:"Após 300 ms, lança um leque de 44° e raio 26 da posição atual. Quem estiver dentro recebe 155% da Magia e 3 pulsos de 15% a cada 550 ms. Recarga de 8 s. Banco · Quen protege o aliado com 145% da Defesa de Geralt por até 2,5 s. Entra após 150 ms e recarrega em 12 s.",
+  av_baki:"Após 130 ms, Baki parte em linha reta e causa 150% do Ataque no contato. Ganha 20% de velocidade por 1 s a partir da saída. Recarga de 7 s. Banco · Eco da investida parte da bola aliada após 190 ms por 85% do Ataque no contato. Recarga de 10 s.",
+  av_yujiro:"Após 310 ms, dispara uma onda de 175% do Ataque em linha reta. No acerto, ignora 35% da Defesa. Recarga de 9 s. Banco · Intimidação pulsa no aliado após 250 ms e atordoa por 350 ms em raio 12. Recarga de 11 s.",
+  av_pickle:"Após 270 ms, investe em linha reta por 165% do Ataque e atordoa 450 ms ao contato. Ganha proteção de 70% da Defesa por 1,2 s na saída. Recarga de 8 s. Banco · Protege o aliado com 135% da Defesa de Pickle por até 2 s. O primeiro bloqueio dispara, após 200 ms, um tremor de 75% do Ataque em raio 11 a partir da posição atual do aliado. Entra após 150 ms e recarrega em 12 s.",
+  av_atem:"Projétil básico de 100% da Magia.",
+  tribute_toriko:"Ataque físico básico.",
+  tribute_kim:"Usa a cura padrão de Suporte quando está na reserva.",
+  ov_ainz:"230% da Magia em área fixa após 780 ms. Recarga de 12 s. Banco · Grasp Heart, 100% da Magia em área e 280 ms de atordoamento. Recarga de 13 s. Básico de 100% da Magia.",
+  ov_albedo:"Escudo de 150% da Defesa por 2,4 s. O primeiro bloqueio dispara um revide de 115% do Ataque. Recarga de 9 s. Banco · escudo no aliado de 120% da Defesa de Albedo por 2,1 s. Recarga de 12 s.",
+  ov_shalltear:"Investida de 165% do Ataque que recupera 35% do dano aos PV. Recarga de 8 s. Banco · lança de 92% do Ataque que cura o aliado em 25% do dano aos PV. Recarga de 12 s.",
+  ov_cocytus:"Corte de 155% do Ataque com 30% de lentidão por 1,4 s na Arena. Recarga de 8 s. Banco · Frost Aura, 75% da Magia em um pulso e a mesma lentidão. Recarga de 11 s.",
+  ov_demiurge:"Faixa de chamas negras de 118% da Magia e mais 3 pulsos de 14%. Recarga de 9 s. Banco · Hell Flame, 85% da Magia e 2 pulsos de 10%. Recarga de 12 s. Básico de 100% da Magia.",
+  ov_aura:"Fen investe e causa 140% do Ataque ao contato. Recarga de 8 s. Banco · Fen parte do aliado, causa 90% do Ataque e acelera o aliado em 15% por 900 ms na Arena. Recarga de 11 s.",
+  fate_saber:"220% do Ataque após 520 ms. Recarga 10 s. Banco · Avalon, escudo de 120% da Defesa por 2,6 s. Recarga 13 s.",
+  fate_archer:"Dois cortes de 64% do Ataque de perto ou Caladbolg de 148% de longe. Recarga 8 s. Banco · Rho Aias reduz 65% do próximo projétil em até 2,4 s. Recarga 11 s.",
+  fate_rin:"Duas gemas de 80% da Magia cada. Recarga 8 s. Banco · Rubi de Apoio de 95% da Magia. Recarga 11 s.",
+  fate_lancer:"Investida de 155% do Ataque. Depois, +25% de velocidade por 1,4 s. Recarga 7 s. Banco · Lança Carmesim de 95% do Ataque. Recarga 10 s.",
+  fate_rider:"Olhos de 80% da Magia com lentidão de 35% e investida de 115% do Ataque. Recarga 10 s. Banco · Olhos de 65% da Magia com lentidão de 25%. Recarga 12 s.",
+  fate_gilgamesh:"Quatro lâminas de 62% da Magia. Recarga 10 s. Banco · Dois portais com lâmina de 70% da Magia cada. Recarga 13 s.",
+  csm_makima:'Bang causa 135% da Magia no contato e mais 55% na ruptura após 650 ms. Recarga 9 s. Banco: selo de 75% da Magia após 420 ms, reduz a velocidade em 22% por 1,25 s. Recarga 13 s.',
+  csm_aki:'Kon morde o ponto marcado após 450 ms, causa 155% do Ataque e atordoa por 280 ms. Recarga 8 s. Banco: reduz em 55% o próximo dano direto recebido pelo aliado em até 2 s. Recarga 12 s.',
+  csm_pistola:'Cinco pulsos de 48% do Ataque. Recarga 9 s. Banco: três pulsos de 40% do Ataque. Recarga 12 s.',
+  csm_denji:'Investida de 145% do Ataque, cura de 25% do dano aos PV e três pulsos de sangramento de 10% do Ataque. Recarga 8 s. Banco: arco de 90% do Ataque. Recarga 12 s.',
+  csm_power:'Martelo de sangue na área marcada por 140% do Ataque. Recarga 7 s. Banco: lança de 85% do Ataque. Recarga 11 s.',
+  csm_kobeni:'Prepara uma esquiva e investe, causando 115% do Ataque no contato. Recarga 7 s. Banco: corte de 70% do Ataque. Recarga 10 s.',
+  slayer_yoriichi:'Três cortes de 110%, 78% e 78% do Ataque. Cada um ignora 30% da Defesa. Recarga de 8 s. Na reserva da Arena, Corte da Alvorada sai da bola aliada e causa 125% do Ataque com 35% de perfuração. Recarga de 12 s.',
+  slayer_muzan:'Dois flagelos de 92% do Ataque. Cada acerto restaura 35% do dano efetivamente causado aos PV. Recarga de 8 s. Na reserva da Arena, Transfusão cura o aliado em 100% da Magia e lança um flagelo de 95% do Ataque. Recarga de 12 s.',
+  slayer_kokushibo:'Básico mágico de 100% da Magia. Especial com três luas de 70% da Magia. No primeiro acerto do mesmo alvo, aplica 3 pulsos lunares de 12% da Magia a cada 0,55 s. Recarga de 9 s. Na reserva da Arena, lança duas luas de 65%. Recarga de 12 s.',
+  slayer_tanjiro:'Corte de 155% do Ataque. No contato, aplica 4 pulsos de brasas de 12% do Ataque a cada 0,5 s. Recarga de 9 s. Na reserva da Arena, Arco das Brasas sai da bola aliada, causa 82% + 3 pulsos de 8% e recarrega em 13 s.',
+  slayer_zenitsu:'Investida em linha reta de 145% do Ataque. No acerto, atordoa por 0,32 s. Recarga de 7 s. Na reserva da Arena, Rastro do Trovão sai da bola aliada, causa 90% do Ataque e recarrega em 11 s.',
+  slayer_inosuke:'Dois cortes de 71% do Ataque. Se acertarem a mesma bola, aplicam 3 pulsos de sangramento de 10% do Ataque a cada 0,55 s. Recarga de 7 s. Na reserva da Arena, Corte em X sai da bola aliada, tem dois cortes de 40% e recarrega em 10 s.',
   koto:'Genjutsu de 150% da Magia. A próxima habilidade do alvo causa 35% menos dano. Na Arena, causa 175% da Magia e marca por 4 s, reduzindo o próximo golpe em 40%. Recarga de 8 s.',
   demonSword:'Três cortes de 65% do Ataque. O terceiro ignora metade da Defesa. Na Arena, dispara duas lâminas de 70%. Se alguma acertar, lança um corte de 100% que ignora metade da Defesa. Recarga de 7 s.',
   fiction:'Na campanha, apaga um golpe fatal contra si uma vez por batalha. Na Arena, lança um parafuso de 130% da Magia e protege o aliado ativo por 4 s. Apaga até 180% da Magia em dano do próximo golpe. Recarga de 10 s.',
@@ -488,7 +641,10 @@ export const SKILL_EFFECTS = {
 };
 SKILL_EFFECTS.ward=SKILL_EFFECTS.piccolo;
 SKILL_EFFECTS.rush=SKILL_EFFECTS.yamcha;
+const expansionRecruits=new Set(["ainz","albedo","shalltear","cocytus","demiurge","aura","saber","archer","rin","lancer","rider","gilgamesh","makima", "aki", "pistola", "denji", "power", "kobeni", "tanjiro", "zenitsu", "inosuke", "yoriichi", "muzan", "kokushibo"]);
+const expansionUniverses=new Set(WORLDS.slice(10).map(world=>world.universe));
 const recruitPools = TIERS.map((_,i)=>Object.values(CHARACTERS).filter(c=>c.tier===i+1));
+const oldRecruitPools=recruitPools.map(pool=>pool.filter(c=>!expansionRecruits.has(c.id)));
 const chanceByTier = [.57,.27,.11197,.038,.008,.00165,.00032,.00005,.00001];
 const passives={
   'Haki do Rei':'Ao iniciar a luta, trava as ações inimigas por 1,5 s e aumenta o dano sofrido por eles em +15%. Uma ativação por equipe.',
@@ -542,14 +698,14 @@ export const UPGRADES = {
 export const xpFor = level => 26 + level*12 + Math.round(1.25*level**2 + .070*level**3);
 const scale = level => 1 + .1*(level-1) + .001*(level-1)**2;
 const thresholds=[0,0];
-for(let level=1;level<100;level++)thresholds.push(thresholds[level]+xpFor(level));
+for(let level=1;level<MAX_LEVEL;level++)thresholds.push(thresholds[level]+xpFor(level));
 const xpTo=level=>thresholds[level];
 export function levelAt(xp){
-  let low=1,high=100;
+  let low=1,high=MAX_LEVEL;
   while(low<high){const mid=Math.ceil((low+high)/2);if(xp>=thresholds[mid])low=mid;else high=mid-1;}
   return low;
 }
-export function xpProgress(xp,cap=100){
+export function xpProgress(xp,cap=MAX_LEVEL){
   const level=levelAt(xp);
   return {level,current:xp-xpTo(level),required:level<cap?xpFor(level):0};
 }
@@ -775,7 +931,7 @@ export function fighter(unit, coords=[55,50], leader=null, tactical=false, maste
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -845,13 +1001,16 @@ export function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=U
   const weights=recruitWeights(rates.rare);
   for(const weight of weights){if(p<weight)break;p-=weight;tier++;}
   tier=Math.min(tier,TIERS.length);
-  const pool=recruitPools[tier-1];
+  const eligible=recruitPools[tier-1];
+  const expansion=expansionUniverses.has(universe);
+  const pool=expansion?eligible.filter(c=>c.universe===universe||!expansionRecruits.has(c.id)):oldRecruitPools[tier-1];
   const local=pool.filter(c=>c.universe===universe);
-  // One ticket per character globally, plus a second ticket for each local character.
-  const total=pool.length+local.length;
+  // Níveis de raridade conservam as chances existentes. Só o sorteio dentro da raridade muda por região.
+  const extraTickets=expansion?19:1;
+  const total=pool.length+extraTickets*local.length;
   const ticket=Math.floor(random()*total);
-  const card=ticket<pool.length?pool[ticket]:local[ticket-pool.length];
-  const cardChance=(card.universe===universe?2:1)/total;
+  const card=ticket<pool.length?pool[ticket]:local[(ticket-pool.length)%local.length];
+  const cardChance=(card.universe===universe?1+extraTickets:1)/total;
   const baseShiny=tier>=7?.10:.05;
   const shinyP=Math.min(.25,baseShiny*(1+shinyBoost));
   const shiny=random()<shinyP;
@@ -871,7 +1030,7 @@ function firstReady(state){
   return Math.min(...state.team.map(uid=>readyAt(state,uid)));
 }
 
-// Progressão por mundo (1 a 10): escala para valorizar raridades, upgrades e formação ao longo de 1–3 dias.
+// Bônus de progressão da campanha por mundo.
 const enemyBonuses = [
   {hp:0,    damage:0,    bossHp:0,    bossDamage:0},    // M1 Namek
   {hp:.18,  damage:.12,  bossHp:.26,  bossDamage:.16},  // M2 Arlong Park
@@ -883,6 +1042,7 @@ const enemyBonuses = [
   {hp:2.65, damage:1.42, bossHp:4.10, bossDamage:1.98}, // M8 JoJo
   {hp:3.30, damage:1.70, bossHp:5.10, bossDamage:2.35}, // M9 Hunter × Hunter
   {hp:4.00, damage:2.00, bossHp:6.20, bossDamage:2.75}, // M10 One Punch Man
+  {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
 export function makeBattle(state,start,boss=false,towerFloor=0){
@@ -904,7 +1064,7 @@ export function makeBattle(state,start,boss=false,towerFloor=0){
   const damageBonus=boss?bonus.bossDamage:elite?(bonus.damage+bonus.bossDamage)/2:bonus.damage;
   const [rawHp,rawPower,def,res]=(special?.base??area.base).map(x=>Math.round(x*grow));
   const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
-  const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?'Ofensiva de '+special.name:null,kind:boss?world.boss.kind:null,x:60,y:50};
+  const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
   const enemy = candidate ? {...baseEnemy,name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
   const damageBoost=boss?1.30:elite?1.45:1.55;
@@ -1061,6 +1221,14 @@ function settle(state,battle){
   return entry;
 }
 
+function unlockExpansion(state){
+  for(let world=state.unlocked;world>=9&&world<WORLDS.length-1;world++){
+    const completed=state.world===world?state.completed:state.journey?.[world]?.completed;
+    if(!completed)break;
+    state.unlocked=world+1;
+  }
+}
+
 export function advance(state,now,budget=null,encounterLimit=Infinity){
   if(typeof budget==='number'){encounterLimit=budget;budget=null;}
   if(state.autoSell)state.autoSell=saleSettings(state.autoSell);
@@ -1070,6 +1238,7 @@ export function advance(state,now,budget=null,encounterLimit=Infinity){
     if(!state.running&&!state.pending)state.nextAt=now;
     state.running=true;
   }
+  unlockExpansion(state);
   const previous=state.clock;
   if(now<previous) return [];
   const cap=Math.min(now,previous+12*HOUR);
@@ -1220,7 +1389,7 @@ export function towerAffix(floor){
 }
 export function raidToday(now){
   const {day,nextAt}=dailyCycle(now);
-  const index=Math.floor(Date.parse(day+'T00:00:00Z')/86400000)%WORLDS.length;
+  const index=Math.floor(Date.parse(day+'T00:00:00Z')/86400000)%10;
   return {day,nextAt,index,boss:WORLDS[index].boss};
 }
 export function weeklyTowerToday(now){
@@ -1232,7 +1401,7 @@ const TRANSCENDENT_IDS=Object.values(CHARACTERS).filter(c=>c.tier===8).map(c=>c.
 function ballBoss(index,level,factor,raid){
   const b=WORLDS[index].boss,g=scale(level)*factor;
   const [hp,attack,defense,resistance]=b.base.map(v=>Math.round(v*g));
-  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
+  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:b.arenaKind==='ov_ainz'?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
     sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,attack,magic:attack,defense,resistance,x:60,y:50};
 }
 function transcendentBoss(slotIndex,level,factor){
@@ -1339,7 +1508,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:6,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:7,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 export function challenge(state,now){
@@ -1394,7 +1563,7 @@ export function unitPower(unit, leader=null){
   return STAT_KEYS.reduce((sum,key)=>sum+stats[key],0);
 }
 export function formationPower(unit,leader=null,atMaxLevel=true){
-  const f=fighter(atMaxLevel?{...unit,xp:xpTo(100)}:unit,undefined,leader);
+  const f=fighter(atMaxLevel?{...unit,xp:xpTo(MAX_LEVEL)}:unit,undefined,leader);
   const health=f.hp/5;
   const protection=(f.defense+f.resistance)/2;
   const offense=(f.magicBasic?f.magic:f.attack)*f.speed/100;
@@ -1406,7 +1575,7 @@ export function formationPower(unit,leader=null,atMaxLevel=true){
   }
 }
 export function projectedPower(unit,leader=null){
-  return unitPower({...unit,xp:xpTo(100)},leader);
+  return unitPower({...unit,xp:xpTo(MAX_LEVEL)},leader);
 }
 export function leaderApplies(leader, member){
   return leaderBuff(leader,member).some(Boolean);
@@ -1822,6 +1991,7 @@ export function applyGameAction(state,action,now){
     case 'autoRoutes':
       state.autoRoutes=action.enabled===true;return true;
     case 'world':
+      unlockExpansion(state);
       if(!Number.isInteger(action.index)||action.index<0||action.index>state.unlocked)return false;
       state.autoRoutes=false;
       if(state.pending)state.destination=action.index;else travel(state,action.index);

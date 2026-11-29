@@ -35,7 +35,7 @@ async function start(database){
       const health=await fetch(origin+'/api/health').catch(()=>null);
       if(health){
         assert.equal(health.status,200);
-        assert.equal((await health.json()).build,'nexus-namek-63');
+        assert.equal((await health.json()).build,'nexus-namek-68');
         return {origin,stop};
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -55,8 +55,8 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     });
     const html=await (await fetch(server.origin)).text();
     assert.match(html,/<title>Alca RNG/);
-    assert.match(html,/name="nexus-build" content="nexus-namek-63"/);
-    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-63'/);
+    assert.match(html,/name="nexus-build" content="nexus-namek-68"/);
+    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-68'/);
     assert.equal((await fetch(server.origin+'/_worker.js')).status,404);
     assert.equal((await post('/api/game',{})).status,401);
     assert.equal((await post('/api/game',{overflow:'x'.repeat(110*1024)})).status,413);
@@ -75,6 +75,9 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     await server.stop();
     server=null;
     const database=new DatabaseSync(initial);
+    const legacy=JSON.parse(database.prepare('SELECT game FROM nexus_players WHERE id=?').get(player.id).game);
+    Object.assign(legacy,{world:9,unlocked:9,completed:true,autoRoutes:false,running:false,paused:true,pending:null});
+    database.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(legacy),player.id);
     database.exec('UPDATE nexus_schema_version SET version=4; INSERT INTO nexus_discoveries(tier) VALUES(9);');
     for(const [index,event] of ['INSERT','UPDATE OF game'].entries()){
       database.exec(`CREATE TRIGGER nexus_issue_${index} AFTER ${event} ON nexus_players
@@ -103,7 +106,13 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     assert.equal(resumed.status,200);
     const resumedData=await resumed.json();
     assert.equal(resumedData.player.id,player.id);
-    assert.equal(resumedData.state.collection.length,4);
+    assert.deepEqual(resumedData.state.collection,legacy.collection);
+    assert.equal(resumedData.state.gold,legacy.gold);
+    assert.equal(resumedData.state.world,9);
+    assert.equal(resumedData.state.unlocked,10);
+    const travel=await post('/api/game',{visible:true,checkpoints:true,action:{type:'world',index:10}},token);
+    assert.equal(travel.status,200);
+    assert.equal((await travel.json()).state.world,10);
   }finally{if(server)await server.stop();await rm(dir,{recursive:true,force:true});}
 });
 

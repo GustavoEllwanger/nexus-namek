@@ -1,3 +1,4 @@
+import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
 const SAMPLE_STEP = 100;
@@ -65,8 +66,10 @@ export class Combate {
 
   blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
-    if(u.hasteUntil>this.time)return .65;
-    return this.hasteUntil[u.side]>this.time?.8:1;
+    const haste=u.hasteUntil>this.time?.65:this.hasteUntil[u.side]>this.time?.8:1;
+    const speed=(u.avRewindUntil>this.time?1+u.avRewindSpeed:1)*(u.avRushUntil>this.time?1.2:1)*
+      (u.avSlowUntil>this.time?u.avSlowFactor:1);
+    return haste/speed;
   }
   beginAttack(u){
     if(!hasTrait(u,'Made in Heaven')||u.heavenUsed)return;
@@ -104,8 +107,9 @@ export class Combate {
         this.record('intercepta', guard, target);
       }
     }
-    if (!area && !reflected && victim.evade > 0) {
-      victim.evade--;
+    if (!area && !reflected && (victim.evade > 0||victim.chainsawEvadeUntil>this.time)) {
+      if(victim.chainsawEvadeUntil>this.time)victim.chainsawEvadeUntil=0;
+      else victim.evade--;
       this.record('esquiva', victim, source);
       if(hasTrait(victim,'Instinto Superior')&&!attack.counter&&!this.blocked(victim)&&this.present(source))this.hit(victim,source,{skill:false,counter:true,magic:!!victim.magicBasic,damage:victim.magicBasic?victim.magic:victim.attack});
       return true;
@@ -142,6 +146,46 @@ export class Combate {
       value*=.65;
     }
     if(attack.koto)victim.kotoUntil=Infinity;
+    if(victim.futureWardUntil>this.time&&!attack.periodic&&value>0){
+      victim.futureWardUntil=0;
+      value*=.45;
+      this.record('protege',victim,source);
+    }
+    const fateWard=victim.fateWard;
+    if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
+      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      fateWard.capacity-=blocked;
+      value-=blocked;
+      if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
+      this.record('protege',fateWard.source,victim,{absorbed:blocked});
+    }
+    const ward=victim.ovWard;
+    let counter=false;
+    if(ward&&ward.until>this.time&&value>0){
+      const blocked=Math.min(value,ward.capacity);
+      value-=blocked;
+      ward.capacity-=blocked;
+      if(blocked>0){
+        this.record('protege',ward.f,victim,{absorbed:blocked});
+        counter=ward.counter;
+        ward.counter=false;
+      }
+      if(ward.capacity<=HP_EPSILON)delete victim.ovWard;
+    }
+    if(source.avBoostUntil>this.time)value*=1.20;
+    if(victim.avExposedUntil>this.time)value*=1.18;
+    const avWard=victim.avWard;
+    if(avWard?.until>this.time&&value>0){
+      const absorbed=Math.min(value,avWard.capacity);
+      value-=absorbed;
+      avWard.capacity-=absorbed;
+      this.record('protege',avWard.actor,victim,{absorbed});
+      if(avWard.counter){
+        this.queueAvulsos({actor:avWard.actor,carrier:victim,target:source,cfg:avWard.counter},avWard.counter.wait);
+        delete avWard.counter;
+      }
+      if(avWard.capacity<=HP_EPSILON)delete victim.avWard;
+    }
     const priorShield = victim.shield;
     if (removeShield) victim.shield = 0;
     const absorbed = Math.min(victim.shield, value * shieldMultiplier);
@@ -159,6 +203,10 @@ export class Combate {
     victim.hp = Math.max(0, victim.hp - value);
     this.record('dano', source, victim, { hp: actual, reflected, remaining: victim.hp, skill });
     if (!this.alive(victim)) this.defeat(victim, source, blockRevive);
+    if(counter&&this.present(victim)&&!this.blocked(victim)){
+      const enemy=this.present(source)?source:this.active(source.side);
+      if(enemy)this.hit(ward.f,enemy,{damage:1.15*ward.f.attack,counter:true,projectile:true});
+    }
     return true;
   }
 
@@ -209,6 +257,7 @@ export class Combate {
     if (!this.alive(actor) || !this.present(target)) return false;
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
+    if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
         if(actor.skillReady>this.time)return false;
@@ -343,6 +392,41 @@ export class Combate {
         actor.skillReady=this.time+12000;
         actor.evade++;
         return strike({damage:actor.attack*1.4});
+      case 'slayer_tanjiro':
+      case 'slayer_zenitsu':
+      case 'slayer_inosuke':
+      case 'slayer_yoriichi':
+      case 'slayer_muzan':
+      case 'slayer_kokushibo': {
+        if (actor.skillReady>this.time) return false;
+        const kit=slayerKits[type],bench=role==='reserva',cfg=bench?kit.bench:kit.main;
+        actor.skillReady=this.time+cfg.cd*1000;
+        const amounts=cfg.sequence??(type==='slayer_inosuke'?[cfg.ratio,cfg.ratio]:[cfg.ratio]);
+        const stat=kit.stat??'attack';
+        let landed=0;
+        const ally=this.active(actor.side);
+        if(cfg.heal&&ally&&ally.hp<ally.maxHp)this.heal(ally,actor.magic*cfg.heal);
+        for(const ratio of amounts){
+          if(!this.present(target)||!this.alive(actor))break;
+          const start=this.log.length;
+          strike({damage:actor[stat]*ratio,magic:stat==='magic',ignoreDefense:cfg.pierce??0});
+          const hit=this.log.slice(start).find(e=>e.type==='dano'&&e.actor===actor.id&&e.target===target.id);
+          if(hit){
+            landed++;
+            if(cfg.leech&&hit.hp>0&&actor.hp<actor.maxHp)this.heal(actor,hit.hp*cfg.leech);
+          }
+        }
+        if(landed&&cfg.stun&&this.present(target))applyStun(target,this.time+cfg.stun);
+        const needed=type==='slayer_inosuke'?2:1;
+        if(landed>=needed&&cfg.dot&&this.present(target)){
+          const [ratio,seconds,left]=cfg.dot,period=Math.round(seconds*1000);
+          this.slayerDots??=new Map();
+          this.slayerDots.set(target.id+type,{source:actor,target,damage:actor[stat]*ratio,magic:stat==='magic',
+            period,left,at:this.time+period});
+          this.record('slayer_dot',actor,target,{effect:type,until:this.time+period*left});
+        }
+        return true;
+      }
       case 'excalibur':
         if(actor.skillReady>this.time)return false;
         actor.skillReady=this.time+7000;
@@ -414,6 +498,105 @@ export class Combate {
         this.record('dimensão', actor, target);
         return true;
       }
+      case 'csm_makima':
+      case 'csm_aki':
+      case 'csm_pistola':
+      case 'csm_denji':
+      case 'csm_power':
+      case 'csm_kobeni':
+      case 'world_escuridao': {
+        const kit=chainsawKits[type],cfg=role==='reserva'?kit.bench:kit.main;
+        if(!cfg||actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+cfg.cd*1000;
+        if(cfg.ward){
+          const ally=this.active(actor.side);
+          if(ally)ally.futureWardUntil=this.time+2000;
+          return true;
+        }
+        if(cfg.evasion)actor.chainsawEvadeUntil=this.time+600;
+        const stat=cfg.magic?'magic':'attack';
+        for(let i=0;i<(cfg.angles?.length??1)&&this.present(target)&&this.alive(actor);i++){
+          const first=this.log.length;
+          strike({damage:actor[stat]*cfg.ratio,magic:!!cfg.magic,area:!!cfg.area});
+          const landed=this.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+          if(!landed)continue;
+          if(cfg.leech&&landed.hp>0)this.heal(actor,landed.hp*cfg.leech);
+          if(!this.present(target))continue;
+          if(cfg.stun)applyStun(target,this.time+cfg.stun);
+          if(cfg.bleed||cfg.follow){
+            const period=cfg.bleed?500:650;
+            this.slayerDots??=new Map();
+            this.slayerDots.set(target.id+type,{source:actor,target,damage:actor[stat]*(cfg.bleed?.1:.55),magic:!!cfg.magic,
+              period,left:cfg.bleed?3:1,at:this.time+period});
+            this.record('slayer_dot',actor,target,{effect:type,until:this.time+period*(cfg.bleed?3:1)});
+          }
+        }
+        return true;
+      }
+      case 'fate_saber':
+      case 'fate_archer':
+      case 'fate_rin':
+      case 'fate_lancer':
+      case 'fate_rider':
+      case 'fate_gilgamesh': {
+        const cfg=FATE_KITS[type][role==='reserva'?'bench':'main'];
+        if(actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+cfg.cd*1000;
+        if(cfg.ward){
+          const ally=this.active(actor.side);
+          if(ally)ally.fateWard={source:actor,projectile:!!cfg.projectile,capacity:1.2*actor.defense,until:this.time/1000+cfg.duration};
+          return true;
+        }
+        const close=cfg.branch&&distance(actor,target)<=22;
+        const hits=cfg.portals?.length??(close||cfg.traps||cfg.follow?2:1);
+        for(let i=0;i<hits&&this.alive(actor)&&this.present(target);i++){
+          const step=cfg.follow&&i===1?cfg.follow:cfg;
+          const ratio=close?.64:cfg.traps?.80:step.ratio;
+          strike({damage:actor[step.magic||cfg.traps?'magic':'attack']*ratio,magic:!!(step.magic||cfg.traps),
+            projectile:!!step.shot&&!close,area:!!(step.gaze||cfg.traps||close),dash:!!step.dash});
+        }
+        return true;
+      }
+      case 'ov_ainz':
+      case 'ov_albedo':
+      case 'ov_shalltear':
+      case 'ov_cocytus':
+      case 'ov_demiurge':
+      case 'ov_aura': {
+        const bench=role==='reserva',cfg=OVERLORD_KITS[type][bench?'bench':'main'];
+        if(actor.skillReady>this.time)return false;
+        const ally=bench?this.active(actor.side):actor;
+        if(!ally)return false;
+        actor.skillReady=this.time+1000*cfg.cd;
+        if(cfg.ward){
+          ally.ovWard={f:actor,capacity:cfg.ward*actor.defense,until:this.time+1000*cfg.duration,counter:!!cfg.counter};
+          return true;
+        }
+        const first=this.log.length;
+        const stat=cfg.magic?'magic':'attack';
+        strike({damage:actor[stat]*cfg.ratio,magic:!!cfg.magic,area:!!cfg.area,projectile:!cfg.area&&!cfg.dash,dash:!!cfg.dash});
+        const landed=this.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+        if(landed?.hp>0&&(cfg.leech||cfg.allyLeech)&&this.present(ally))
+          this.heal(ally,landed.hp*(cfg.leech??cfg.allyLeech));
+        if(!landed||!this.present(target))return true;
+        if(cfg.stun)applyStun(target,this.time+cfg.stun);
+        if(cfg.dot){
+          const [ratio,left]=cfg.dot,period=550;
+          (this.slayerDots??=new Map()).set(target.id+type,{source:actor,target,damage:actor.magic*ratio,
+            magic:true,period,left,at:this.time+period});
+          this.record('slayer_dot',actor,target,{effect:'overlord_hellfire',until:this.time+period*left});
+        }
+        return true;
+      }
+      case 'world_muzan': {
+        if(actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+9000;
+        for(const u of this.teams[target.side]){
+          if(this.present(u)&&Math.abs(u.y-target.y)<=15)
+            deliver(u,{damage:actor.attack*1.42,area:true});
+        }
+        return true;
+      }
       case 'saitama': {
         if (actor.uses >= 2 || actor.skillReady > this.time || target.actions - (actor.seenId === target.id ? actor.seenActions : 0) < 3) return false;
         actor.uses++;
@@ -423,6 +606,93 @@ export class Combate {
         return strike({ damage: actor.attack * 2.8, removeShield: true, ignoreDefense: .5 });
       }
       default: return false;
+    }
+  }
+
+  castAvulsos(actor,target,kit,role){
+    const bench=role==='reserva',cfg=kit[bench?'bench':'main'];
+    const carrier=bench?this.active(actor.side):actor;
+    if(!cfg||!carrier||actor.skillReady>this.time)return false;
+    actor.skillReady=this.time+cfg.cd*1000;
+    const event={actor,carrier,target,cfg};
+    if(cfg.rewind?.position)this.startAvulsosRewind(event);
+    this.queueAvulsos(event,cfg.wind);
+    return true;
+  }
+
+  queueAvulsos(event,delay){
+    (this.avEvents??=[]).push({...event,at:this.time+delay*1000});
+  }
+
+  startAvulsosRewind({actor,carrier,cfg}){
+    const rewind=cfg.rewind;
+    const snapshot={hp:carrier.hp,until:this.time+rewind.delay*1000,...rewind};
+    carrier.avRewindUntil=snapshot.until;
+    carrier.avRewindSpeed=rewind.rush;
+    this.queueAvulsos({actor,carrier,snapshot},rewind.delay);
+  }
+
+  tickAvulsos(){
+    const pending=this.avEvents;
+    this.avEvents=[];
+    for(const event of pending){
+      if(event.at>this.time){this.avEvents.push(event);continue;}
+      const {actor,carrier,snapshot}=event;
+      if(!this.present(carrier))continue;
+      if(snapshot){
+        const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
+        if(amount>0)this.heal(carrier,amount);
+      }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
+        this.resolveAvulsos(event);
+      }
+    }
+  }
+
+  resolveAvulsos(event){
+    const {actor,carrier,target,cfg}=event;
+    if(cfg.ward)carrier.avWard={actor,counter:cfg.counter,capacity:cfg.ward*actor.defense,
+      until:this.time+(cfg.wardTime??cfg.duration)*1000};
+    if(cfg.rewind&&!cfg.rewind.position)this.startAvulsosRewind(event);
+    if(cfg.boost)carrier.avBoostUntil=this.time+cfg.boost;
+    if(cfg.rush)carrier.avRushUntil=this.time+cfg.rush;
+    const strike=cfg.trapHit??cfg;
+    if(strike.ratio===undefined||!this.present(target))return;
+    if(cfg.shape==='self'&&distance(carrier,target)>cfg.radius)return;
+    if(cfg.shape==='sector'&&distance(carrier,target)>cfg.radius)return;
+    const stat=strike.magic?'magic':'attack';
+    const start=this.log.length;
+    this.hit(actor,target,{damage:actor[stat]*strike.ratio,magic:!!strike.magic,ignoreDefense:strike.pierce??0,
+      projectile:!!cfg.shot&&!cfg.dash,dash:!!cfg.dash,area:!!cfg.shape||!!cfg.trap});
+    const landed=this.log.slice(start).some(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+    if(cfg.iceField)this.queueAvulsos({...event,released:true,cfg:{shape:'circle',ratio:cfg.iceField.ratio,magic:true}},cfg.iceField.release);
+    if(cfg.pulse)this.queueAvulsos({...event,cfg:cfg.pulse},cfg.pulse.wait);
+    if(cfg.army)this.queueAvulsos({...event,cfg:{shot:'jinwoo_beru',ratio:1.15+(landed?.65:0)}},.32);
+    if(!landed||!this.present(target))return;
+    if(strike.stun)applyStun(target,this.time+strike.stun);
+    if(strike.exposure)target.avExposedUntil=this.time+strike.exposure;
+    if(strike.slow){
+      target.avSlowUntil=this.time+strike.slow;
+      target.avSlowFactor=1-(strike.slowFactor??.25);
+    }
+    if(cfg.volley)for(const delay of [.23,.42])
+      this.queueAvulsos({...event,cfg:{shot:'kurumi_disparo',ratio:.62,magic:true}},delay);
+    if(cfg.blackFlash&&distance(carrier,target)<=18)
+      this.queueAvulsos({...event,cfg:{dash:true,ratio:1.35}},.14);
+    if(cfg.dot){
+      const [effect,ratio,seconds,left]=cfg.dot,period=seconds*1000;
+      (this.slayerDots??=new Map()).set(target.id+effect,{source:actor,target,
+        damage:actor[stat]*ratio,magic:!!strike.magic,period,left,at:this.time+period});
+      this.record('slayer_dot',actor,target,{effect,until:this.time+period*left});
+    }
+  }
+
+  tickSlayerDots(){
+    for(const [key,dot] of this.slayerDots??[]){
+      if(!this.alive(dot.source)||!this.present(dot.target)){this.slayerDots.delete(key);continue;}
+      if(this.time<dot.at)continue;
+      this.hit(dot.source,dot.target,{area:true,skill:false,periodic:true,magic:dot.magic,damage:dot.damage});
+      if(--dot.left<=0||!this.present(dot.target))this.slayerDots.delete(key);
+      else dot.at+=dot.period;
     }
   }
 
@@ -438,6 +708,8 @@ export class Combate {
         next = Math.min(next, Math.max(ready, unit.stunUntil ?? 0, unfrozen));
       }
     }
+    for(const dot of this.slayerDots?.values()??[])next=Math.min(next,dot.at);
+    for(const event of this.avEvents??[])next=Math.min(next,event.at);
     // Keep the existing 100 ms event grid and never revisit a processed tick.
     return Math.max(this.time + SAMPLE_STEP, Math.ceil(next / SAMPLE_STEP) * SAMPLE_STEP);
   }
@@ -445,6 +717,14 @@ export class Combate {
   run() {
     for (this.time = SAMPLE_STEP; this.time <= this.limit; this.time = this.nextSample()) {
       if (!this.active(0) || !this.active(1)) break;
+      if(this.avEvents?.length){
+        this.tickAvulsos();
+        if(!this.active(0)||!this.active(1))break;
+      }
+      if(this.slayerDots?.size){
+        this.tickSlayerDots();
+        if(!this.active(0)||!this.active(1))break;
+      }
       const order = (this.time / SAMPLE_STEP) % 2 ? [0, 1] : [1, 0];
       for (const side of order) {
         const own = this.active(side);

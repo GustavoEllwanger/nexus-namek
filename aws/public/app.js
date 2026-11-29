@@ -1,8 +1,9 @@
+import * as singularDuel from './duel-v6.js';
 import {unitLabel} from './unit-label.js';
 import * as rebalanceDuel from './duel-v5.js';
 import {affinity} from "./engine.js";
 import {ARENA_SHOP,GOLD_SHOP,weeklyCycle,arenaLeague} from './community-rules.js';
-import {MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
+import {MAX_LEVEL,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
 import * as previousDuel from './duel-v2.js';
 import * as build57Duel from './duel-v4.js';
 import * as frozenDuel from './duel-v3.js';
@@ -224,7 +225,7 @@ function switchFight(key){
   ({duel=null,rival=null,viewingRun=null}=savedFights.get(key)??{});
   fightContext=key;frameTime=0;carry=0;
 }
-const arenaReplay={6:{createDuel,stepDuel,finishDuel},5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
+const arenaReplay={7:{createDuel,stepDuel,finishDuel},6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
 function replayRules(run){return arenaReplay[run.physics]??legacyDuel}
 function watchRun(run){
   if(!run.ranked)mode=run.raid?'raid':run.weekly?'weeklyTower':'tower';
@@ -367,6 +368,9 @@ function paintAttacks(canvas,m,balls){
 }
 function paintDuel(){
   const field=$('#duel-field');if(!field)return;
+  const bossWorld=Number(/^enemy-(\d+)-5$/.exec(viewingRun?.right?.[0]?.sprite??'')?.[1]);
+  if(bossWorld>=11&&bossWorld<=WORLDS.length)field.dataset.world=String(bossWorld-1);
+  else delete field.dataset.world;
   const outcome=$('#duel-outcome');
   outcome.hidden=!duel?.result;
   outcome.textContent=duel?.result?(viewingRun?.result??duel.result):'';
@@ -715,9 +719,9 @@ function traitEffects(trait){
   return effects;
 }
 function strengthLabels(power,level,projected){
-  const suffix=level>=100?' · Nível máximo':'';
+  const suffix=level>=MAX_LEVEL?' · Nível máximo':'';
   const current=`<span class="power-pill">Força atual ${int.format(power)}${suffix}</span>`;
-  return level>=100?current:current+` <span class="power-pill">Força no Nv. 100 · ${int.format(projected)}</span>`;
+  return level>=MAX_LEVEL?current:current+` <span class="power-pill">Força no Nv. ${MAX_LEVEL} · ${int.format(projected)}</span>`;
 }
 function renderProfile(){
   const unit=publicUnit??copy(profileUid);
@@ -726,7 +730,7 @@ function renderProfile(){
   const mastery=publicUnit?null:dexMastery(state);
   const stats=fighter(unit,undefined,inTeam?card(state.leader):null,false,mastery);
   const base=fighter(unit,undefined,null,false,mastery);
-  const xp=xpProgress(unit.xp,publicUnit?100:levelCap(state));
+  const xp=xpProgress(unit.xp,publicUnit?MAX_LEVEL:levelCap(state));
   const names=slotTraits(unit);
   const equipped=TRAITS.filter(t=>names.includes(t.name));
   const bonuses=equipped.flatMap(t=>traitEffects(t).map(effect=>t.name+' · '+effect));
@@ -757,7 +761,7 @@ function renderProfile(){
       <dl class="profile-stats">${Object.entries(statLabels).map(([key,label])=>{
         const boost=stats[key]-base[key];
         return `<div><dt>${label}</dt><dd>${int.format(stats[key])}${boost?` <small>(+${int.format(boost)})</small>`:''}</dd></div>`;
-      }).join('')}</dl><p><b>Avaliação por função · ${int.format(formationPower(unit))}</b></p><small>Nota para comparar personagens da função ${stats.role} no nível 100, pelos atributos.</small>
+      }).join('')}</dl><p><b>Avaliação por função · ${int.format(formationPower(unit))}</b></p><small>Nota para comparar personagens da função ${stats.role} no nível ${MAX_LEVEL}, pelos atributos.</small>
       ${awakenHtml}
     </section>
     <section class="card"><h3>Nível ${xp.level}</h3>
@@ -1207,7 +1211,7 @@ function renderPanel(){
     const toElite=state.area===2?(7-(state.index%7)):null;
     panel.innerHTML=`<div class="layout"><article class="card"><h2>Campanha</h2><p class="caption">${state.destination!==undefined?'Viagem após o combate atual.':`Mundo ${(state.world??0)+1} de ${WORLDS.length}`}</p>
     <div class="explore-meta"><label class="inline-toggle"><input type="checkbox" id="explore-auto-routes" ${state.autoRoutes?'checked':''}> Avançar áreas, chefes e mundos</label><span class="affinity-chip"><i class="color-dot" style="--hue:${COLORS[currentArea.color]}"></i> Contra <b>${currentArea.color}</b>: ${teamAffinitySummary(currentArea.color)}</span>${toElite!==null?`<span class="elite-chip">${toElite===1?'Próximo encontro: Elite':`Elite (${world.elite.name}) em ${toElite} lutas`}</span>`:''}</div>
-    <div class="area-list">${world.areas.map((a,i)=>`<button class="area-option" type="button" data-area="${i}" ${level<a.unlock?'disabled':''} aria-pressed="${state.area===i}"><span class="index-badge">${i+1}</span><span><strong>${a.name} <i class="color-dot" style="--hue:${COLORS[a.color]}" title="Cor do inimigo: ${a.color}"></i></strong><small>${a.description}</small></span><em>${level<a.unlock?`Libera no nv. ${a.unlock}`:`Nv. ${a.levels[0]}–${a.levels[1]}`}</em></button>`).join('')}</div></article><aside><article class="card boss"><h3>Chefe · ${world.boss.name} <small>Nv. ${world.boss.level}</small></h3><p class="caption boss-aff"><i class="color-dot" style="--hue:${COLORS[world.boss.color]}"></i> ${world.boss.color} · ${teamAffinitySummary(world.boss.color)}</p><div class="meter"><i style="width:${Math.min(100,state.finalWins/(state.bossGoal??15)*100)}%"></i></div><p class="caption">${state.completed?(state.world===9?'Campanha concluída.':'Próximo mundo disponível no menu de mundos.'):`${Math.min(state.bossGoal??15,state.finalWins)} / ${state.bossGoal??15} vitórias em ${world.areas[2].name}${state.bossRetryIn>0&&state.autoRoutes?` · nova tentativa automática após ${state.bossRetryIn} ${state.bossRetryIn===1?'vitória':'vitórias'}`:''}`}</p><button class="primary" data-action="boss" ${!readyForBoss(state)||state.pending?'disabled':''}>${state.completed?'Chefe derrotado':state.pending?'Aguarde o fim da luta':'Desafiar chefe'}</button></article><article class="card"><h3>Últimos encontros</h3>${efficiencySummary()}<ul class="activity">${state.log.length?state.log.slice(0,4).map(e=>`<li><span>${e.label}${e.reserveXp?`<small>+${e.reserveXp} XP entre reservas</small>`:''}</span><b ${!e.won?'class="loss"':''}>${e.won?`+${int.format(e.gold)} ouro`:'Derrota'}</b></li>`).join(''):'<li>Seus resultados aparecem aqui.</li>'}</ul></article></aside></div>`;
+    <div class="area-list">${world.areas.map((a,i)=>`<button class="area-option" type="button" data-area="${i}" ${level<a.unlock?'disabled':''} aria-pressed="${state.area===i}"><span class="index-badge">${i+1}</span><span><strong>${a.name} <i class="color-dot" style="--hue:${COLORS[a.color]}" title="Cor do inimigo: ${a.color}"></i></strong><small>${a.description}</small></span><em>${level<a.unlock?`Libera no nv. ${a.unlock}`:`Nv. ${a.levels[0]}–${a.levels[1]}`}</em></button>`).join('')}</div></article><aside><article class="card boss"><h3>Chefe · ${world.boss.name} <small>Nv. ${world.boss.level}</small></h3><p class="caption boss-aff"><i class="color-dot" style="--hue:${COLORS[world.boss.color]}"></i> ${world.boss.color} · ${teamAffinitySummary(world.boss.color)}</p><div class="meter"><i style="width:${Math.min(100,state.finalWins/(state.bossGoal??15)*100)}%"></i></div><p class="caption">${state.completed?(state.world===WORLDS.length-1?'Campanha concluída.':'Próximo mundo disponível no menu de mundos.'):`${Math.min(state.bossGoal??15,state.finalWins)} / ${state.bossGoal??15} vitórias em ${world.areas[2].name}${state.bossRetryIn>0&&state.autoRoutes?` · nova tentativa automática após ${state.bossRetryIn} ${state.bossRetryIn===1?'vitória':'vitórias'}`:''}`}</p><button class="primary" data-action="boss" ${!readyForBoss(state)||state.pending?'disabled':''}>${state.completed?'Chefe derrotado':state.pending?'Aguarde o fim da luta':'Desafiar chefe'}</button></article><article class="card"><h3>Últimos encontros</h3>${efficiencySummary()}<ul class="activity">${state.log.length?state.log.slice(0,4).map(e=>`<li><span>${e.label}${e.reserveXp?`<small>+${e.reserveXp} XP entre reservas</small>`:''}</span><b ${!e.won?'class="loss"':''}>${e.won?`+${int.format(e.gold)} ouro`:'Derrota'}</b></li>`).join(''):'<li>Seus resultados aparecem aqui.</li>'}</ul></article></aside></div>`;
   }else if(tab==='formacao'){
     if(!state.team.includes(selected))selected=state.team[0];
     const slots=formationSlots(state);
@@ -1221,7 +1225,7 @@ function renderPanel(){
       const saved=!!presets[slot]?.team?.length;
       return `<div class="preset-slot"><strong>${PRESET_LABELS[slot]}</strong><button type="button" class="ghost" data-load-preset="${slot}" ${saved?'':'disabled'}>Usar</button><button type="button" class="ghost" data-save-preset="${slot}" ${state.team.length?'':'disabled'}>Salvar</button></div>`;
     }).join('')}</div><label class="defense-picker">Defesa da Arena <select id="defense-preset-select"><option value="" ${!defPreset?'selected':''}>Formação ativa</option>${PRESET_SLOTS.filter(s=>presets[s]?.team?.length).map(s=>`<option value="${s}" ${defPreset===s?'selected':''}>Preset · ${PRESET_LABELS[s]}</option>`).join('')}</select></label></div>`;
-    panel.innerHTML=`${presetsBar}<div class="formation-toolbar card"><div class="formation-stats"><span class="stat-pill">Força total <strong>${int.format(teamPower)}</strong></span><span class="stat-pill">Vagas <strong>${formationCost(state)}/4</strong></span><span class="stat-pill"><i class="color-dot" style="--hue:${COLORS[currentArea.color]}"></i> Contra ${currentArea.color}: ${teamAffinitySummary(currentArea.color)}</span></div><div class="auto-form-controls"><label>Critério da formação <select id="auto-form-mode"><option value="power" ${autoFormMode==='power'?'selected':''}>Melhor equipe agora</option><option value="projected" ${autoFormMode==='projected'?'selected':''}>Planejar equipe no Nv. 100</option><option value="balanced" ${autoFormMode==='balanced'?'selected':''}>Equilibrada</option><option value="area" ${autoFormMode==='area'?'selected':''}>Contra área atual</option></select></label><button type="button" class="primary" id="auto-form-btn">Auto-formação</button></div></div>
+    panel.innerHTML=`${presetsBar}<div class="formation-toolbar card"><div class="formation-stats"><span class="stat-pill">Força total <strong>${int.format(teamPower)}</strong></span><span class="stat-pill">Vagas <strong>${formationCost(state)}/4</strong></span><span class="stat-pill"><i class="color-dot" style="--hue:${COLORS[currentArea.color]}"></i> Contra ${currentArea.color}: ${teamAffinitySummary(currentArea.color)}</span></div><div class="auto-form-controls"><label>Critério da formação <select id="auto-form-mode"><option value="power" ${autoFormMode==='power'?'selected':''}>Melhor equipe agora</option><option value="projected" ${autoFormMode==='projected'?'selected':''}>Planejar equipe no Nv. ${MAX_LEVEL}</option><option value="balanced" ${autoFormMode==='balanced'?'selected':''}>Equilibrada</option><option value="area" ${autoFormMode==='area'?'selected':''}>Contra área atual</option></select></label><button type="button" class="primary" id="auto-form-btn">Auto-formação</button></div></div>
       <div class="formation-layout"><article class="card formation-board"><div class="board-head"><h2>Formação de combate</h2><div class="preset-group" role="group" aria-label="Posicionamento rápido"><button type="button" class="ghost" data-preset="padrao">Padrão</button><button type="button" class="ghost" data-preset="espalhado">Espalhado</button><button type="button" class="ghost" data-preset="proteger">Proteger</button></div></div>
       <div class="field" id="field"><span class="field-label back">RETAGUARDA</span><span class="field-label">FRENTE</span>
       ${state.team.map(uid=>{const [x,y]=state.positions[uid];const c=card(uid);return `<button class="field-marker ${uid===selected?'active':''}" data-marker="${uid}" aria-label="Ficha de ${c.name} (${c.role}). Use as setas para mover." style="left:${x}%;top:${y}%;--tone:${COLORS[c.color]}"><span class="marker-role">${ROLE_TAG[c.role]??''}</span>${img(spriteFor(copy(uid)))}<small>${c.name.split(' · ')[0]}</small></button>`;}).join('')}</div>
@@ -1247,7 +1251,7 @@ function renderPanel(){
     }else{
       const searchValue=colFilter.search.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
       panel.innerHTML=`<article class="card"><div class="swap"><div><h2>Coleção</h2><p class="caption" id="collection-filtered-count"></p></div><label>Vaga de destino <select id="swap-target">${slotOptions}</select></label></div>
-    <div class="collection-filters" data-rarity-count="${rarities.length}"><label class="search-field"><span>Buscar</span><input type="search" id="col-search" placeholder="Nome, universo ou trait" value="${searchValue}"></label><select id="col-sort" aria-label="Ordenar coleção"><option value="potential" ${colFilter.sort==='potential'?'selected':''}>Maior força no Nv. 100</option><option value="power" ${colFilter.sort==='power'?'selected':''}>Maior força atual</option><option value="level" ${colFilter.sort==='level'?'selected':''}>Maior nível</option><option value="tier" ${colFilter.sort==='tier'?'selected':''}>Maior raridade</option><option value="recent" ${colFilter.sort==='recent'?'selected':''}>Mais recente</option></select><select id="col-role" aria-label="Filtrar por função"><option value="">Todas funções</option>${['Guardião','Combatente','Mágico','Suporte'].map(r=>`<option value="${r}" ${colFilter.role===r?'selected':''}>${r}</option>`).join('')}</select><select id="col-tier" aria-label="Filtrar por raridade"><option value="">Todas raridades</option>${rarities.map((t,i)=>`<option value="${i+1}" ${colFilter.tier===String(i+1)?'selected':''}>${t}</option>`).join('')}</select><label class="filter-check"><input type="checkbox" id="col-shiny" ${colFilter.shiny?'checked':''}> Shiny</label><label class="filter-check"><input type="checkbox" id="col-trait" ${colFilter.trait?'checked':''}> Com Trait</label></div>
+    <div class="collection-filters" data-rarity-count="${rarities.length}"><label class="search-field"><span>Buscar</span><input type="search" id="col-search" placeholder="Nome, universo ou trait" value="${searchValue}"></label><select id="col-sort" aria-label="Ordenar coleção"><option value="potential" ${colFilter.sort==='potential'?'selected':''}>Maior força no Nv. ${MAX_LEVEL}</option><option value="power" ${colFilter.sort==='power'?'selected':''}>Maior força atual</option><option value="level" ${colFilter.sort==='level'?'selected':''}>Maior nível</option><option value="tier" ${colFilter.sort==='tier'?'selected':''}>Maior raridade</option><option value="recent" ${colFilter.sort==='recent'?'selected':''}>Mais recente</option></select><select id="col-role" aria-label="Filtrar por função"><option value="">Todas funções</option>${['Guardião','Combatente','Mágico','Suporte'].map(r=>`<option value="${r}" ${colFilter.role===r?'selected':''}>${r}</option>`).join('')}</select><select id="col-tier" aria-label="Filtrar por raridade"><option value="">Todas raridades</option>${rarities.map((t,i)=>`<option value="${i+1}" ${colFilter.tier===String(i+1)?'selected':''}>${t}</option>`).join('')}</select><label class="filter-check"><input type="checkbox" id="col-shiny" ${colFilter.shiny?'checked':''}> Shiny</label><label class="filter-check"><input type="checkbox" id="col-trait" ${colFilter.trait?'checked':''}> Com Trait</label></div>
     <div class="bulk-tools"><label><input type="checkbox" id="col-locked" ${colFilter.locked?'checked':''}> Trancadas</label><label>Venda em lote <select id="bulk-mode"><option value="plain">Duplicatas sem trait</option><option value="common" ${bulkCommon?'selected':''}>Incluir trait Comum/Incomum</option></select></label><button class="ghost" id="bulk-sell">Revisar lote</button></div><p class="caption">A venda em lote considera toda a coleção, até 200 cópias por vez. A melhor cópia de cada personagem, os Shiny, os titulares e as cópias trancadas ficam protegidos.</p>
     <div class="collection-grid" id="collection-list"></div></article>`;
     }
@@ -1257,7 +1261,7 @@ function renderPanel(){
     <section aria-labelledby="primeiros-passos"><h3 id="primeiros-passos">Primeiros passos</h3>
     <ol class="primeiros-passos">
       <li><strong>Acompanhe sua primeira luta.</strong> Abra <b>Exploração</b>. Seu time já começa lutando em Namek. Cada vitória rende ouro e experiência (XP). Se aparecer um personagem recrutável, vença a luta para adicioná-lo à <b>Coleção</b>.</li>
-      <li><strong>Escolha quem vai lutar.</strong> Na coleção, compare a força atual e a força no nível 100 com a mesma soma de atributos. A projeção mantém a variante Shiny e as traits equipadas. Na formação, “Melhor equipe agora” maximiza a força total atual com o bônus do líder. “Planejar equipe no Nv. 100” equipa o time pela força projetada. “Equilibrada” prioriza funções diferentes e “Contra área atual” considera a afinidade de cor, ambas no nível atual.</li>
+      <li><strong>Escolha quem vai lutar.</strong> Na coleção, compare a força atual e a força no nível ${MAX_LEVEL} com a mesma soma de atributos. A projeção mantém a variante Shiny e as traits equipadas. Na formação, “Melhor equipe agora” maximiza a força total atual com o bônus do líder. “Planejar equipe no Nv. ${MAX_LEVEL}” equipa o time pela força projetada. “Equilibrada” prioriza funções diferentes e “Contra área atual” considera a afinidade de cor, ambas no nível atual.</li>
       <li><strong>Use o ouro para melhorar os próximos encontros.</strong> Em <b>Upgrades</b>, <b>Sorte</b> aumenta a chance de encontrar um recruta em lutas comuns até 50%. Depois, a Sorte melhora a chance de ele ser Raro ou superior. <b>Rastreio de raros</b> aumenta a chance de esse recruta ser de raridade Rara ou superior.</li>
       <li><strong>Avance para o próximo mundo.</strong> Em <b>Exploração</b>, marque <b>Avançar áreas, chefes e mundos</b>. O time muda de área ao atingir o nível necessário. Ao alcançar a meta de vitórias comuns ou de elite na última área, ele desafia o chefe e, ao vencer, segue para o próximo mundo. Escolher uma área ou mundo manualmente desliga essa opção. Marque-a de novo quando quiser continuar a campanha.</li>
     </ol>
@@ -1336,6 +1340,11 @@ function drawScene(now){
         clearTimeout(label.fadeTimer);
         label.fadeTimer=setTimeout(()=>label.remove(),1350);
       }
+      if(e.type==='slayer_dot'&&target&&['slayer_tanjiro','slayer_inosuke','slayer_kokushibo','csm_denji','csm_makima','overlord_hellfire','itachi_chamas','akame_maldicao','geralt_brasas'].includes(e.effect)){
+        let badge=target.querySelector('[data-dot-kind="'+e.effect+'"]');
+        if(!badge){badge=document.createElement('span');badge.className='slayer-status';badge.dataset.dotKind=e.effect;target.append(badge);}
+        badge.dataset.until=e.until;
+      }
       if(e.type==='dano'){
         updateHp(target,e.target,e.remaining);
         if(freshEvent&&target&&e.hp>0){
@@ -1361,6 +1370,9 @@ function drawScene(now){
         if(e.type==='tempo parado')$('#combat-note').textContent='The World · Tempo parado';
         if(e.type==='dimensão')$('#combat-note').textContent='Dimensão alterada';
       }
+    }
+    for(const badge of $('#stage').querySelectorAll('.slayer-status')){
+      if(replayTime>=Number(badge.dataset.until)||badge.parentElement.classList.contains('ko'))badge.remove();
     }
   }
   const recoverAt=Math.min(...state.team.map(uid=>readyAt(state,uid)));

@@ -1,3 +1,9 @@
+import {paintAvulsos} from './avulsos-fx.js';
+import {paintOverlord} from './overlord-fx.js';
+import {paintFate} from './fate-fx.js';
+import {paintChainsaw} from './chainsaw-fx.js';
+import {paintSlayer} from './slayer-fx.js';
+import {paintMuzan} from './muzan-fx.js';
 import {paintBossEffects} from './boss-fx.js';
 import {effects,ballAnimations,singularSheets} from './arena-assets.js';
 const thirdKits={
@@ -193,7 +199,7 @@ function paintBallAction(m,unit,side,index){
   ctx.restore();
 }
  ctx.setTransform(canvas.width/100,0,0,canvas.height/50,0,0);ctx.clearRect(0,0,100,50);ctx.imageSmoothingEnabled=false;
- if(modern)paintBossEffects(ctx,match,motion,finishAge);
+ if(modern){paintBossEffects(ctx,match,motion,finishAge);paintMuzan(ctx,match,motion,finishAge);paintSlayer(ctx,match,motion,finishAge);paintChainsaw(ctx,match,motion,finishAge);paintFate(ctx,match,motion,finishAge);paintOverlord(ctx,match,motion,finishAge);paintAvulsos(ctx,match,motion,finishAge);}
  paintSingularEffects(ctx,match,motion);
  if(match.result)return drawn;
  if(modern){secondDraw(match);mythDraw(match);divineDraw(match);}
@@ -344,7 +350,7 @@ function paintBallAction(m,unit,side,index){
      const age=match.t-s.ignition.born,im=batchImages.shinra_ignicao;
      if(im)artAt(im,s.x,s.y,22,22,4,Math.min(3,Math.floor(age*20)),0);
    }
-   if(s.dash?.art==='boss_arlong_dash')return;
+   if(s.dash?.art==='boss_arlong_dash'||s.dash?.slayer||s.dash?.fate||s.dash?.overlord||s.dash?.avulsos)return;
    if(s.dash?.art){
      const a=s.dash.angle;batchArt(s.dash.art,s.x-8*Math.cos(a),s.y-8*Math.sin(a),26,match.t-s.dash.born,a);
    }else if(s.dash && rogerArt.investida){

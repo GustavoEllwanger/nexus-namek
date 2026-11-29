@@ -41,3 +41,9 @@ A Build 62 migra o banco SQLite da versão 4 para a 5 ao iniciar. Antes da troca
 Na EC2 de 1 GB, deixe `ALCA_RECOVERY_BATCH` sem valor para manter o tamanho de lote adaptado ao tamanho da coleção. Ao medir a carga em um teste com vários jogadores voltando do AFK, você pode configurar um limite de até 300 encontros por lote. O modo conservador e a sincronização de progresso recente continuam usando lotes de seis.
 
 A Build 63 usa o mesmo esquema SQLite da Build 62. Se estiver atualizando diretamente da Build 61, siga o procedimento de backup acima e confira `nexus-namek-63` em `/api/health` após reiniciar.
+
+## Atualização para a Build 68
+
+A Build 68 vem da `main` do GitHub. Faça um backup privado do banco e do código instalado antes da troca. Copie as pastas `aws/public/` e `aws/server/` e o arquivo `aws/package.json` da nova versão para `/opt/alca-rng/`. Mantenha o `.env` da EC2 e reinicie o serviço. O endpoint `/api/health` deve informar `nexus-namek-68`.
+
+A atualização a partir da Build 63 usa o mesmo esquema SQLite (v5). Ao carregar uma campanha que já venceu o chefe do Mundo 10, o jogo libera o Mundo 11. Se precisar retornar a uma build anterior após gravar progresso novo, restaure o backup do banco junto do código.

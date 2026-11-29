@@ -35,6 +35,153 @@ function allocateSerials(db,units){
   for(const key of Object.keys(amounts))counts[key]-=amounts[key];
   for(const unit of units)unit.serial=++counts[kind(unit)];
 }
+const slayerKits={
+  slayer_yoriichi:{
+    name:'Décima Terceira Forma',assist:'Corte da Alvorada',
+    main:{wind:.33,cd:8,ratio:1.10,sequence:[1.10,.78,.78],angles:[0,-5,5],gap:.12,pierce:.30,range:54,speed:118,radius:2.7},
+    bench:{wind:.24,cd:12,ratio:1.25,pierce:.35,range:47,speed:113,radius:2.45}
+  },
+  slayer_muzan:{
+    name:'Flagelos do Progenitor',assist:'Transfusão do Progenitor',
+    main:{wind:.31,cd:8,ratio:.92,sequence:[.92,.92],angles:[-6,6],gap:.15,leech:.35,range:43,speed:102,radius:3.3},
+    bench:{wind:.27,cd:12,ratio:.95,heal:1,range:37,speed:95,radius:2.7}
+  },
+  slayer_kokushibo:{
+    name:'Luas da Noite Eterna',assist:'Lua Minguante',stat:'magic',
+    main:{wind:.35,cd:9,ratio:.70,sequence:[.70,.70,.70],angles:[0,-10,10],gap:.10,range:51,speed:103,radius:2.65,dot:[.12,.55,3]},
+    bench:{wind:.26,cd:12,ratio:.65,sequence:[.65,.65],angles:[-7,7],gap:.08,range:43,speed:98,radius:2.35}
+  },
+  slayer_tanjiro:{
+    name:'Dança do Deus do Fogo',assist:'Arco das Brasas',
+    main:{wind:.32,cd:9,ratio:1.55,range:47,speed:91,radius:3,dot:[.12,.5,4]},
+    bench:{wind:.23,cd:13,ratio:.82,range:39,speed:88,radius:2.2,dot:[.08,.5,3]}
+  },
+  slayer_zenitsu:{
+    name:'Trovão e Relâmpago',assist:'Rastro do Trovão',
+    main:{wind:.24,cd:7,ratio:1.45,speed:151,duration:.30,stun:320},
+    bench:{wind:.18,cd:11,ratio:.90,range:48,speed:120,radius:1.8}
+  },
+  slayer_inosuke:{
+    name:'Presas da Fera',assist:'Corte em X',
+    main:{wind:.25,cd:7,ratio:.71,range:34,speed:92,radius:2.25,dot:[.10,.55,3],gap:.10,spread:6},
+    bench:{wind:.21,cd:10,ratio:.40,range:28,speed:99,radius:2.2,gap:.05,spread:6}
+  }
+};
+
+const chainsawKits={
+  csm_makima:{
+    main:{name:'Bang!',wind:.30,cd:9,ratio:1.35,magic:true,follow:true,charge:'makima_pressao',art:'makima_bang',impact:'makima_ruptura'},
+    bench:{name:'Selo de Controle',wind:.42,cd:13,ratio:.75,magic:true,slow:true,area:'selo',radius:10,warning:'makima_selo',impact:'makima_ruptura'}},
+  csm_aki:{
+    main:{name:'Kon',wind:.45,cd:8,ratio:1.55,stun:280,area:'raposa',radius:10,warning:'aki_aviso_raposa',impact:'aki_contato'},
+    bench:{name:'Visão do Futuro',wind:0,cd:12,ward:true}},
+  csm_pistola:{
+    main:{name:'Salva do Pânico',wind:.28,cd:9,ratio:.48,angles:[-8,-4,0,4,8],gap:.085,charge:'pistola_preparo',art:'pistola_pulso',impact:'pistola_impacto'},
+    bench:{name:'Eco Balístico',wind:.24,cd:12,ratio:.40,angles:[-4,0,4],gap:.10,charge:'pistola_preparo',art:'pistola_suporte',impact:'pistola_impacto'}},
+  csm_denji:{
+    main:{name:'Corte da Motosserra',wind:.25,cd:8,ratio:1.45,dash:true,bleed:true,leech:.25,charge:'denji_preparo',art:'denji_serra',impact:'denji_contato'},
+    bench:{name:'Arco da Serra',wind:.22,cd:12,ratio:.9,charge:'denji_preparo',art:'denji_serra',impact:'denji_contato'}},
+  csm_power:{
+    main:{name:'Martelo de Sangue',wind:.44,cd:7,ratio:1.4,area:'power',radius:9,warning:'power_aviso',impact:'power_contato'},
+    bench:{name:'Lança de Sangue',wind:.24,cd:11,ratio:.85,art:'power_lanca',impact:'power_contato'}},
+  csm_kobeni:{
+    main:{name:'Reflexo de Sobrevivência',wind:.16,cd:7,ratio:1.15,evasion:true,dash:true,charge:'kobeni_rastro',art:'kobeni_rastro',impact:'kobeni_contato'},
+    bench:{name:'Intervenção Relâmpago',wind:.20,cd:10,ratio:.70,art:'kobeni_rastro',impact:'kobeni_contato'}},
+  world_escuridao:{
+    main:{name:'Mãos da Escuridão',wind:.60,cd:9,ratio:1.50,magic:true,area:'escuridao',radius:9,warning:'escuridao_aviso',impact:'escuridao_contato'}}
+};
+
+const FATE_KITS={
+ fate_saber:{
+  main:{name:'Excalibur',cd:10,wind:.52,charge:'saber_carga',shot:'saber_excalibur',ratio:2.2,range:76,speed:133,radius:2.1,width:29},
+  bench:{name:'Avalon',cd:13,ward:'saber_avalon',duration:2.6}},
+ fate_archer:{
+  main:{name:'Projeção',cd:8,wind:.24,charge:'archer_projecao',shot:'archer_caladbolg',ratio:1.48,range:65,speed:121,width:19,branch:true},
+  bench:{name:'Rho Aias',cd:11,ward:'archer_rho_aias',duration:2.4,projectile:true}},
+ fate_rin:{
+  main:{name:'Campo de Gemas',cd:8,traps:true},
+  bench:{name:'Rubi de Apoio',cd:11,wind:.20,shot:'rin_gema',ratio:.95,magic:true,range:53,width:14},
+  basic:{shot:'rin_gema',ratio:1,magic:true,range:54,width:9}},
+ fate_lancer:{
+  main:{name:'Gáe Bolg',cd:7,wind:.24,charge:'lancer_carga',dash:'lancer_lanca',ratio:1.55,speed:113,duration:.29,boost:true},
+  bench:{name:'Lança Carmesim',cd:10,wind:.24,charge:'lancer_carga',shot:'lancer_lanca',ratio:.95,range:58,speed:125,width:19}},
+ fate_rider:{
+  main:{name:'Olhos Místicos e Bellerophon',cd:10,wind:.20,charge:'rider_carga',gaze:true,slow:.35,ratio:.80,magic:true,
+    follow:{dash:'rider_bellerophon',ratio:1.15,speed:105,duration:.35}},
+  bench:{name:'Olhos Místicos',cd:12,wind:.20,charge:'rider_carga',gaze:true,slow:.25,ratio:.65,magic:true}},
+ fate_gilgamesh:{
+  main:{name:'Gate of Babylon',cd:10,portals:[-12,-4,4,12],offset:5,wind:.46,shot:'gil_espada',ratio:.62,magic:true,range:74,speed:120,width:19},
+  bench:{name:'Tesouro Real',cd:13,portals:[-7,7],offset:-6,wind:.46,shot:'gil_espada',ratio:.70,magic:true,range:74,speed:120,width:19},
+  basic:{shot:'gil_espada',ratio:1,magic:true,range:54,width:9}},
+};
+
+const OVERLORD_KITS={
+ ov_ainz:{
+  main:{name:'Fallen Down',cd:12,wind:.78,area:'circle',radius:14,warning:'ainz_selo',burst:'ainz_coluna',ratio:2.30,magic:true},
+  bench:{name:'Grasp Heart',cd:13,wind:.42,area:'circle',radius:8,burst:'ainz_mao',ratio:1,magic:true,stun:280},
+  basic:{art:'ainz_dardo',ratio:1,magic:true,range:53,speed:96,width:11}},
+ ov_albedo:{
+  main:{name:'Guarda de Nazarick',cd:9,ward:1.50,duration:2.4,counter:true},
+  bench:{name:'Guarda de Nazarick',cd:12,ward:1.20,duration:2.1}},
+ ov_shalltear:{
+  main:{name:'Spuit Lance',cd:8,wind:.25,charge:'shalltear_carga',dash:true,art:'shalltear_lanca',ratio:1.65,leech:.35},
+  bench:{name:'Eco da Spuit Lance',cd:12,wind:.21,charge:'shalltear_carga',art:'shalltear_lanca',ratio:.92,range:48,speed:120,width:17,allyLeech:.25}},
+ ov_cocytus:{
+  main:{name:'God Slaying Emperor Blade',cd:8,wind:.32,charge:'cocytus_carga',art:'cocytus_corte',ratio:1.55,range:48,speed:101,width:23,slow:.30},
+  bench:{name:'Frost Aura',cd:11,wind:.22,charge:'cocytus_carga',area:'aura',radius:12,burst:'cocytus_geada',ratio:.75,magic:true,slow:.30}},
+ ov_demiurge:{
+  main:{name:'Hellfire Wall',cd:9,wind:.48,area:'wall',radius:3.5,halfLength:21,charge:'demiurge_carga',burst:'demiurge_muralha',ratio:1.18,magic:true,dot:[.14,3]},
+  bench:{name:'Hell Flame',cd:12,wind:.25,charge:'demiurge_carga',art:'demiurge_chama',ratio:.85,magic:true,range:52,speed:97,width:15,dot:[.10,2]},
+  basic:{art:'demiurge_chama',ratio:1,magic:true,range:54,speed:96,width:9}},
+ ov_aura:{
+  main:{name:'Comando de Fen',cd:8,wind:.20,charge:'aura_comando',art:'aura_fen',ratio:1.40,range:58,speed:115,radius:2.4,width:18},
+  bench:{name:'Comando de Fen',cd:11,wind:.20,charge:'aura_comando',art:'aura_fen',ratio:.90,range:50,speed:112,radius:2.2,width:15,boost:true}},
+};
+
+const AV_KITS={
+ av_jinwoo:{
+  main:{name:'Erga-se · Exército das Sombras',wind:.32,cd:10,charge:'jinwoo_sombra',shot:'jinwoo_igris',ratio:1.45,range:55,speed:104,radius:2.8,army:true},
+  bench:{name:'Beru · Guarda das Sombras',wind:.20,cd:12,ward:1.15,duration:2.6,wardArt:'jinwoo_guarda',
+   counter:{wait:.18,charge:'jinwoo_sombra',shot:'jinwoo_beru',ratio:1.05,range:51,speed:118,radius:2.5}}},
+ av_itachi:{
+  main:{name:'Amaterasu',wind:.43,cd:10,shape:'circle',radius:11,charge:'itachi_sharingan',burst:'itachi_amaterasu',ratio:1,magic:true,dot:['itachi_chamas',.22,.55,4]},
+  bench:{name:'Espelho de Yata',wind:.15,cd:13,ward:1.20,duration:2.4,wardArt:'itachi_yata'},
+  basic:{shot:'itachi_shuriken',ratio:1,magic:true,range:51,speed:109,radius:1.1}},
+ av_lelouch:{
+  main:{name:'Geass · Obediência Absoluta',wind:.30,cd:11,charge:'lelouch_geass',shot:'lelouch_ordem',ratio:0,magic:true,range:47,speed:124,radius:1.6,stun:650,exposure:2700},
+  bench:{name:'Ordem de Zero',wind:.18,cd:12,boost:3000,boostArt:'lelouch_comando'}},
+ av_kurumi:{
+  main:{name:'Zafkiel · Ciclo Temporal',wind:.38,cd:11,charge:'kurumi_relogio',shot:'kurumi_zayin',ratio:1.35,magic:true,range:55,speed:120,radius:1.6,stun:620,freezeArt:'kurumi_parado',volley:true,
+   rewind:{delay:2.65,ratio:.65,cap:.22,position:true,rush:.38,rushFor:2.65}},
+  bench:{name:'Zafkiel · Dalet',wind:.23,cd:12,charge:'kurumi_relogio',rewind:{delay:2.05,ratio:.75,cap:.24,rush:.20,rushFor:2.05}},
+  basic:{shot:'kurumi_disparo',ratio:1,magic:true,range:54,speed:106,radius:1.15}},
+ av_esdeath:{
+  main:{name:'Mahapadma · Prisão de Gelo',wind:.52,cd:12,shape:'circle',radius:17,charge:'esdeath_geada',burst:'esdeath_mahapadma',ratio:1.10,magic:true,stun:820,freezeArt:'esdeath_congelado',
+   iceField:{hold:.82,release:1.10,ratio:1.25}},
+  bench:{name:'Armadilha Glacial',wind:.24,cd:11,radius:9,charge:'esdeath_geada',trap:2.6,
+   trapHit:{ratio:1.20,magic:true,slow:1600,slowFactor:.35}},
+  basic:{shot:'esdeath_lanca',ratio:1,magic:true,range:49,speed:102,radius:1.15}},
+ av_akame:{
+  main:{name:'Murasame · Corte da Maldição',wind:.23,cd:8,charge:'akame_preparo',dash:true,shot:'akame_corte',ratio:1.50,speed:148,duration:.31,dot:['akame_maldicao',.15,.5,3]},
+  bench:{name:'Murasame · Corte de Apoio',wind:.2,cd:11,charge:'akame_preparo',shot:'akame_corte',ratio:.90,range:44,speed:115,radius:1.75,dot:['akame_maldicao',.10,.5,2]}},
+ av_yuji:{
+  main:{name:'Sangue Perfurante · Black Flash',wind:.35,cd:9,charge:'yuji_compressao',shot:'yuji_sangue',ratio:1.80,range:65,speed:158,radius:1.15,blackFlash:true},
+  bench:{name:'Desmantelar · Corte Duplo',wind:.30,cd:11,shape:'circle',radius:10,burst:'yuji_desmantelar',ratio:1.10,pulse:{wait:.28,shape:'circle',radius:10,burst:'yuji_segundo_corte',ratio:.90}}},
+ av_geralt:{
+  main:{name:'Igni',wind:.3,cd:8,shape:'sector',radius:26,half:.384,charge:'geralt_sinal',burst:'geralt_igni',ratio:1.55,magic:true,dot:['geralt_brasas',.15,.55,3]},
+  bench:{name:'Quen',wind:.15,cd:12,ward:1.45,duration:2.5,wardArt:'geralt_quen'}},
+ av_baki:{
+  main:{name:'Cockroach Dash',wind:.13,cd:7,charge:'baki_preparo',shot:'baki_rastro',dash:true,ratio:1.50,speed:165,duration:.27,rush:1000},
+  bench:{name:'Eco do Cockroach Dash',wind:.19,cd:10,charge:'baki_preparo',shot:'baki_rastro',ratio:.85,range:38,speed:140,radius:1.65}},
+ av_yujiro:{
+  main:{name:'Costas Demoníacas · Golpe do Ogro',wind:.31,cd:9,charge:'yujiro_costas',shot:'yujiro_onda',ratio:1.75,range:43,speed:126,radius:2.1,pierce:.35},
+  bench:{name:'Intimidação do Ogro',wind:.25,cd:11,shape:'self',radius:12,charge:'yujiro_costas',burst:'yujiro_pressao',ratio:0,stun:350}},
+ av_pickle:{
+  main:{name:'Investida Primitiva',wind:.27,cd:8,charge:'pickle_preparo',dash:true,shot:'pickle_rastro',ratio:1.65,speed:139,duration:.34,stun:450,ward:.70,wardArt:'pickle_guarda',wardTime:1.2},
+  bench:{name:'Guarda Primitiva',wind:.15,cd:12,ward:1.35,duration:2,wardArt:'pickle_guarda',counter:{wait:.20,shape:'self',radius:11,burst:'pickle_tremor',ratio:.75}}},
+};
+AV_KITS.av_atem={basic:{shot:'atem_carta',ratio:1,magic:true,range:50,speed:105,radius:1.1}};
+
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
@@ -103,8 +250,10 @@ class Combate {
 
   blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
-    if(u.hasteUntil>this.time)return .65;
-    return this.hasteUntil[u.side]>this.time?.8:1;
+    const haste=u.hasteUntil>this.time?.65:this.hasteUntil[u.side]>this.time?.8:1;
+    const speed=(u.avRewindUntil>this.time?1+u.avRewindSpeed:1)*(u.avRushUntil>this.time?1.2:1)*
+      (u.avSlowUntil>this.time?u.avSlowFactor:1);
+    return haste/speed;
   }
   beginAttack(u){
     if(!hasTrait(u,'Made in Heaven')||u.heavenUsed)return;
@@ -142,8 +291,9 @@ class Combate {
         this.record('intercepta', guard, target);
       }
     }
-    if (!area && !reflected && victim.evade > 0) {
-      victim.evade--;
+    if (!area && !reflected && (victim.evade > 0||victim.chainsawEvadeUntil>this.time)) {
+      if(victim.chainsawEvadeUntil>this.time)victim.chainsawEvadeUntil=0;
+      else victim.evade--;
       this.record('esquiva', victim, source);
       if(hasTrait(victim,'Instinto Superior')&&!attack.counter&&!this.blocked(victim)&&this.present(source))this.hit(victim,source,{skill:false,counter:true,magic:!!victim.magicBasic,damage:victim.magicBasic?victim.magic:victim.attack});
       return true;
@@ -180,6 +330,46 @@ class Combate {
       value*=.65;
     }
     if(attack.koto)victim.kotoUntil=Infinity;
+    if(victim.futureWardUntil>this.time&&!attack.periodic&&value>0){
+      victim.futureWardUntil=0;
+      value*=.45;
+      this.record('protege',victim,source);
+    }
+    const fateWard=victim.fateWard;
+    if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
+      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      fateWard.capacity-=blocked;
+      value-=blocked;
+      if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
+      this.record('protege',fateWard.source,victim,{absorbed:blocked});
+    }
+    const ward=victim.ovWard;
+    let counter=false;
+    if(ward&&ward.until>this.time&&value>0){
+      const blocked=Math.min(value,ward.capacity);
+      value-=blocked;
+      ward.capacity-=blocked;
+      if(blocked>0){
+        this.record('protege',ward.f,victim,{absorbed:blocked});
+        counter=ward.counter;
+        ward.counter=false;
+      }
+      if(ward.capacity<=HP_EPSILON)delete victim.ovWard;
+    }
+    if(source.avBoostUntil>this.time)value*=1.20;
+    if(victim.avExposedUntil>this.time)value*=1.18;
+    const avWard=victim.avWard;
+    if(avWard?.until>this.time&&value>0){
+      const absorbed=Math.min(value,avWard.capacity);
+      value-=absorbed;
+      avWard.capacity-=absorbed;
+      this.record('protege',avWard.actor,victim,{absorbed});
+      if(avWard.counter){
+        this.queueAvulsos({actor:avWard.actor,carrier:victim,target:source,cfg:avWard.counter},avWard.counter.wait);
+        delete avWard.counter;
+      }
+      if(avWard.capacity<=HP_EPSILON)delete victim.avWard;
+    }
     const priorShield = victim.shield;
     if (removeShield) victim.shield = 0;
     const absorbed = Math.min(victim.shield, value * shieldMultiplier);
@@ -197,6 +387,10 @@ class Combate {
     victim.hp = Math.max(0, victim.hp - value);
     this.record('dano', source, victim, { hp: actual, reflected, remaining: victim.hp, skill });
     if (!this.alive(victim)) this.defeat(victim, source, blockRevive);
+    if(counter&&this.present(victim)&&!this.blocked(victim)){
+      const enemy=this.present(source)?source:this.active(source.side);
+      if(enemy)this.hit(ward.f,enemy,{damage:1.15*ward.f.attack,counter:true,projectile:true});
+    }
     return true;
   }
 
@@ -247,6 +441,7 @@ class Combate {
     if (!this.alive(actor) || !this.present(target)) return false;
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
+    if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
         if(actor.skillReady>this.time)return false;
@@ -381,6 +576,41 @@ class Combate {
         actor.skillReady=this.time+12000;
         actor.evade++;
         return strike({damage:actor.attack*1.4});
+      case 'slayer_tanjiro':
+      case 'slayer_zenitsu':
+      case 'slayer_inosuke':
+      case 'slayer_yoriichi':
+      case 'slayer_muzan':
+      case 'slayer_kokushibo': {
+        if (actor.skillReady>this.time) return false;
+        const kit=slayerKits[type],bench=role==='reserva',cfg=bench?kit.bench:kit.main;
+        actor.skillReady=this.time+cfg.cd*1000;
+        const amounts=cfg.sequence??(type==='slayer_inosuke'?[cfg.ratio,cfg.ratio]:[cfg.ratio]);
+        const stat=kit.stat??'attack';
+        let landed=0;
+        const ally=this.active(actor.side);
+        if(cfg.heal&&ally&&ally.hp<ally.maxHp)this.heal(ally,actor.magic*cfg.heal);
+        for(const ratio of amounts){
+          if(!this.present(target)||!this.alive(actor))break;
+          const start=this.log.length;
+          strike({damage:actor[stat]*ratio,magic:stat==='magic',ignoreDefense:cfg.pierce??0});
+          const hit=this.log.slice(start).find(e=>e.type==='dano'&&e.actor===actor.id&&e.target===target.id);
+          if(hit){
+            landed++;
+            if(cfg.leech&&hit.hp>0&&actor.hp<actor.maxHp)this.heal(actor,hit.hp*cfg.leech);
+          }
+        }
+        if(landed&&cfg.stun&&this.present(target))applyStun(target,this.time+cfg.stun);
+        const needed=type==='slayer_inosuke'?2:1;
+        if(landed>=needed&&cfg.dot&&this.present(target)){
+          const [ratio,seconds,left]=cfg.dot,period=Math.round(seconds*1000);
+          this.slayerDots??=new Map();
+          this.slayerDots.set(target.id+type,{source:actor,target,damage:actor[stat]*ratio,magic:stat==='magic',
+            period,left,at:this.time+period});
+          this.record('slayer_dot',actor,target,{effect:type,until:this.time+period*left});
+        }
+        return true;
+      }
       case 'excalibur':
         if(actor.skillReady>this.time)return false;
         actor.skillReady=this.time+7000;
@@ -452,6 +682,105 @@ class Combate {
         this.record('dimensão', actor, target);
         return true;
       }
+      case 'csm_makima':
+      case 'csm_aki':
+      case 'csm_pistola':
+      case 'csm_denji':
+      case 'csm_power':
+      case 'csm_kobeni':
+      case 'world_escuridao': {
+        const kit=chainsawKits[type],cfg=role==='reserva'?kit.bench:kit.main;
+        if(!cfg||actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+cfg.cd*1000;
+        if(cfg.ward){
+          const ally=this.active(actor.side);
+          if(ally)ally.futureWardUntil=this.time+2000;
+          return true;
+        }
+        if(cfg.evasion)actor.chainsawEvadeUntil=this.time+600;
+        const stat=cfg.magic?'magic':'attack';
+        for(let i=0;i<(cfg.angles?.length??1)&&this.present(target)&&this.alive(actor);i++){
+          const first=this.log.length;
+          strike({damage:actor[stat]*cfg.ratio,magic:!!cfg.magic,area:!!cfg.area});
+          const landed=this.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+          if(!landed)continue;
+          if(cfg.leech&&landed.hp>0)this.heal(actor,landed.hp*cfg.leech);
+          if(!this.present(target))continue;
+          if(cfg.stun)applyStun(target,this.time+cfg.stun);
+          if(cfg.bleed||cfg.follow){
+            const period=cfg.bleed?500:650;
+            this.slayerDots??=new Map();
+            this.slayerDots.set(target.id+type,{source:actor,target,damage:actor[stat]*(cfg.bleed?.1:.55),magic:!!cfg.magic,
+              period,left:cfg.bleed?3:1,at:this.time+period});
+            this.record('slayer_dot',actor,target,{effect:type,until:this.time+period*(cfg.bleed?3:1)});
+          }
+        }
+        return true;
+      }
+      case 'fate_saber':
+      case 'fate_archer':
+      case 'fate_rin':
+      case 'fate_lancer':
+      case 'fate_rider':
+      case 'fate_gilgamesh': {
+        const cfg=FATE_KITS[type][role==='reserva'?'bench':'main'];
+        if(actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+cfg.cd*1000;
+        if(cfg.ward){
+          const ally=this.active(actor.side);
+          if(ally)ally.fateWard={source:actor,projectile:!!cfg.projectile,capacity:1.2*actor.defense,until:this.time/1000+cfg.duration};
+          return true;
+        }
+        const close=cfg.branch&&distance(actor,target)<=22;
+        const hits=cfg.portals?.length??(close||cfg.traps||cfg.follow?2:1);
+        for(let i=0;i<hits&&this.alive(actor)&&this.present(target);i++){
+          const step=cfg.follow&&i===1?cfg.follow:cfg;
+          const ratio=close?.64:cfg.traps?.80:step.ratio;
+          strike({damage:actor[step.magic||cfg.traps?'magic':'attack']*ratio,magic:!!(step.magic||cfg.traps),
+            projectile:!!step.shot&&!close,area:!!(step.gaze||cfg.traps||close),dash:!!step.dash});
+        }
+        return true;
+      }
+      case 'ov_ainz':
+      case 'ov_albedo':
+      case 'ov_shalltear':
+      case 'ov_cocytus':
+      case 'ov_demiurge':
+      case 'ov_aura': {
+        const bench=role==='reserva',cfg=OVERLORD_KITS[type][bench?'bench':'main'];
+        if(actor.skillReady>this.time)return false;
+        const ally=bench?this.active(actor.side):actor;
+        if(!ally)return false;
+        actor.skillReady=this.time+1000*cfg.cd;
+        if(cfg.ward){
+          ally.ovWard={f:actor,capacity:cfg.ward*actor.defense,until:this.time+1000*cfg.duration,counter:!!cfg.counter};
+          return true;
+        }
+        const first=this.log.length;
+        const stat=cfg.magic?'magic':'attack';
+        strike({damage:actor[stat]*cfg.ratio,magic:!!cfg.magic,area:!!cfg.area,projectile:!cfg.area&&!cfg.dash,dash:!!cfg.dash});
+        const landed=this.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+        if(landed?.hp>0&&(cfg.leech||cfg.allyLeech)&&this.present(ally))
+          this.heal(ally,landed.hp*(cfg.leech??cfg.allyLeech));
+        if(!landed||!this.present(target))return true;
+        if(cfg.stun)applyStun(target,this.time+cfg.stun);
+        if(cfg.dot){
+          const [ratio,left]=cfg.dot,period=550;
+          (this.slayerDots??=new Map()).set(target.id+type,{source:actor,target,damage:actor.magic*ratio,
+            magic:true,period,left,at:this.time+period});
+          this.record('slayer_dot',actor,target,{effect:'overlord_hellfire',until:this.time+period*left});
+        }
+        return true;
+      }
+      case 'world_muzan': {
+        if(actor.skillReady>this.time)return false;
+        actor.skillReady=this.time+9000;
+        for(const u of this.teams[target.side]){
+          if(this.present(u)&&Math.abs(u.y-target.y)<=15)
+            deliver(u,{damage:actor.attack*1.42,area:true});
+        }
+        return true;
+      }
       case 'saitama': {
         if (actor.uses >= 2 || actor.skillReady > this.time || target.actions - (actor.seenId === target.id ? actor.seenActions : 0) < 3) return false;
         actor.uses++;
@@ -461,6 +790,93 @@ class Combate {
         return strike({ damage: actor.attack * 2.8, removeShield: true, ignoreDefense: .5 });
       }
       default: return false;
+    }
+  }
+
+  castAvulsos(actor,target,kit,role){
+    const bench=role==='reserva',cfg=kit[bench?'bench':'main'];
+    const carrier=bench?this.active(actor.side):actor;
+    if(!cfg||!carrier||actor.skillReady>this.time)return false;
+    actor.skillReady=this.time+cfg.cd*1000;
+    const event={actor,carrier,target,cfg};
+    if(cfg.rewind?.position)this.startAvulsosRewind(event);
+    this.queueAvulsos(event,cfg.wind);
+    return true;
+  }
+
+  queueAvulsos(event,delay){
+    (this.avEvents??=[]).push({...event,at:this.time+delay*1000});
+  }
+
+  startAvulsosRewind({actor,carrier,cfg}){
+    const rewind=cfg.rewind;
+    const snapshot={hp:carrier.hp,until:this.time+rewind.delay*1000,...rewind};
+    carrier.avRewindUntil=snapshot.until;
+    carrier.avRewindSpeed=rewind.rush;
+    this.queueAvulsos({actor,carrier,snapshot},rewind.delay);
+  }
+
+  tickAvulsos(){
+    const pending=this.avEvents;
+    this.avEvents=[];
+    for(const event of pending){
+      if(event.at>this.time){this.avEvents.push(event);continue;}
+      const {actor,carrier,snapshot}=event;
+      if(!this.present(carrier))continue;
+      if(snapshot){
+        const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
+        if(amount>0)this.heal(carrier,amount);
+      }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
+        this.resolveAvulsos(event);
+      }
+    }
+  }
+
+  resolveAvulsos(event){
+    const {actor,carrier,target,cfg}=event;
+    if(cfg.ward)carrier.avWard={actor,counter:cfg.counter,capacity:cfg.ward*actor.defense,
+      until:this.time+(cfg.wardTime??cfg.duration)*1000};
+    if(cfg.rewind&&!cfg.rewind.position)this.startAvulsosRewind(event);
+    if(cfg.boost)carrier.avBoostUntil=this.time+cfg.boost;
+    if(cfg.rush)carrier.avRushUntil=this.time+cfg.rush;
+    const strike=cfg.trapHit??cfg;
+    if(strike.ratio===undefined||!this.present(target))return;
+    if(cfg.shape==='self'&&distance(carrier,target)>cfg.radius)return;
+    if(cfg.shape==='sector'&&distance(carrier,target)>cfg.radius)return;
+    const stat=strike.magic?'magic':'attack';
+    const start=this.log.length;
+    this.hit(actor,target,{damage:actor[stat]*strike.ratio,magic:!!strike.magic,ignoreDefense:strike.pierce??0,
+      projectile:!!cfg.shot&&!cfg.dash,dash:!!cfg.dash,area:!!cfg.shape||!!cfg.trap});
+    const landed=this.log.slice(start).some(e=>e.type==='dano'&&e.target===target.id&&e.actor===actor.id);
+    if(cfg.iceField)this.queueAvulsos({...event,released:true,cfg:{shape:'circle',ratio:cfg.iceField.ratio,magic:true}},cfg.iceField.release);
+    if(cfg.pulse)this.queueAvulsos({...event,cfg:cfg.pulse},cfg.pulse.wait);
+    if(cfg.army)this.queueAvulsos({...event,cfg:{shot:'jinwoo_beru',ratio:1.15+(landed?.65:0)}},.32);
+    if(!landed||!this.present(target))return;
+    if(strike.stun)applyStun(target,this.time+strike.stun);
+    if(strike.exposure)target.avExposedUntil=this.time+strike.exposure;
+    if(strike.slow){
+      target.avSlowUntil=this.time+strike.slow;
+      target.avSlowFactor=1-(strike.slowFactor??.25);
+    }
+    if(cfg.volley)for(const delay of [.23,.42])
+      this.queueAvulsos({...event,cfg:{shot:'kurumi_disparo',ratio:.62,magic:true}},delay);
+    if(cfg.blackFlash&&distance(carrier,target)<=18)
+      this.queueAvulsos({...event,cfg:{dash:true,ratio:1.35}},.14);
+    if(cfg.dot){
+      const [effect,ratio,seconds,left]=cfg.dot,period=seconds*1000;
+      (this.slayerDots??=new Map()).set(target.id+effect,{source:actor,target,
+        damage:actor[stat]*ratio,magic:!!strike.magic,period,left,at:this.time+period});
+      this.record('slayer_dot',actor,target,{effect,until:this.time+period*left});
+    }
+  }
+
+  tickSlayerDots(){
+    for(const [key,dot] of this.slayerDots??[]){
+      if(!this.alive(dot.source)||!this.present(dot.target)){this.slayerDots.delete(key);continue;}
+      if(this.time<dot.at)continue;
+      this.hit(dot.source,dot.target,{area:true,skill:false,periodic:true,magic:dot.magic,damage:dot.damage});
+      if(--dot.left<=0||!this.present(dot.target))this.slayerDots.delete(key);
+      else dot.at+=dot.period;
     }
   }
 
@@ -476,6 +892,8 @@ class Combate {
         next = Math.min(next, Math.max(ready, unit.stunUntil ?? 0, unfrozen));
       }
     }
+    for(const dot of this.slayerDots?.values()??[])next=Math.min(next,dot.at);
+    for(const event of this.avEvents??[])next=Math.min(next,event.at);
     // Keep the existing 100 ms event grid and never revisit a processed tick.
     return Math.max(this.time + SAMPLE_STEP, Math.ceil(next / SAMPLE_STEP) * SAMPLE_STEP);
   }
@@ -483,6 +901,14 @@ class Combate {
   run() {
     for (this.time = SAMPLE_STEP; this.time <= this.limit; this.time = this.nextSample()) {
       if (!this.active(0) || !this.active(1)) break;
+      if(this.avEvents?.length){
+        this.tickAvulsos();
+        if(!this.active(0)||!this.active(1))break;
+      }
+      if(this.slayerDots?.size){
+        this.tickSlayerDots();
+        if(!this.active(0)||!this.active(1))break;
+      }
       const order = (this.time / SAMPLE_STEP) % 2 ? [0, 1] : [1, 0];
       for (const side of order) {
         const own = this.active(side);
@@ -526,7 +952,10 @@ const communityRules=(()=>{
 const DAILY_ZONE='America/Sao_Paulo';
 const GIFT_GOLD=10;
 const PROFILE_OPTIONS={
-  background:{hoova:'Hoova · Floresta do Susanoo',zawa:'Zawa · Pátio do Demônio Celestial',careca:'Careca · Página apagada',namek:'Namek · Dragon Ball',arlong:'Arlong Park · One Piece',konoha:'Konoha · Naruto',
+  background:{alternatter:'Alternatter · Templo ao anoitecer',
+    demon:'Demon · Cascatas do Mundo Gourmet',
+    sword:'Sword · Ruínas sob as constelações',
+    hoova:'Hoova · Floresta do Susanoo',zawa:'Zawa · Pátio do Demônio Celestial',careca:'Careca · Página apagada',namek:'Namek · Dragon Ball',arlong:'Arlong Park · One Piece',konoha:'Konoha · Naruto',
     seireitei:'Seireitei · Bleach',shibuya:'Shibuya · Jujutsu Kaisen',clover:'Reino Clover · Black Clover',
     britannia:'Britannia · Nanatsu no Taizai',morioh:'Morioh · JoJo',heavens:'Heavens Arena · Hunter × Hunter',
     cidadez:'Cidade Z · One Punch Man',noite:'Noite violeta',aurora:'Aurora turquesa'},
@@ -565,7 +994,14 @@ function validAvatar(value){
   return false;
 }
 function canEquipBackground(key,code){
-  const owners={hoova:'0DA6605BD4',zawa:'89B75CB773',careca:'4A6913795B'};
+  const owners={
+    alternatter:'59573528D9',
+    demon:'79C6A6D3DC',
+    sword:'DF06526ACF',
+    hoova:'972BE647E4',
+    careca:'2EFBB9CAE5',
+    zawa:'9571BF1BF5',
+  };
   return !Object.hasOwn(owners,key)||owners[key]===code;
 }
 function appearancePatch(input,code){
@@ -820,8 +1256,9 @@ class Combate {
     if(!area && victim.kind==='instinto' && victim.stanceUntil>this.time){
       this.record('instintiva',victim,source);return false;
     }
-    if (!area && !reflected && victim.evade > 0) {
-      victim.evade--;
+    if (!area && !reflected && (victim.evade > 0||victim.chainsawEvadeUntil>this.time)) {
+      if(victim.chainsawEvadeUntil>this.time)victim.chainsawEvadeUntil=0;
+      else victim.evade--;
       this.record('esquiva', victim, source);
       if(attack.petals)this.hit(source,victim,{magic:true,area:true,damage:damage*.35});
       if(this.arena&&victim.petalTrap?.end>=this.time){
@@ -954,6 +1391,22 @@ class Combate {
     }
     const barrierBefore=victim.divineShield?.amount??0;
     if(this.arena)value=divineMitigation(this.arena,source,victim,attack,value);
+    const fateWard=victim.fateWard;
+    if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
+      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      fateWard.capacity-=blocked;
+      value-=blocked;
+      if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
+      this.record('protege',fateWard.source,victim,{absorbed:blocked});
+      if(this.arena){
+        fateEffect(this.arena,fateWard.art,this.arena.sides[victim.side],0,14);
+        note(this.arena,fateWard.projectile?'Rho Aias · projétil atenuado':'Avalon · dano absorvido');
+      }
+    }
+    if(source.avBoostUntil>this.time)value*=1.20;
+    if(victim.avExposedUntil>this.time)value*=1.18;
+    if(victim.avWard)value=avBlock(this,victim,value);
+    if(victim.ovWard)value=ovWardHit(this,victim,value);
     const available=removeShield||attack.antiMagic||attack.pierceFirst?0:victim.shield/shieldMultiplier;
     if(skill && value-available>=victim.hp && (victim.zeroGuard||this.active(victim.side)?.kind==='giorno') && !this.zeroUsed?.[victim.side]){
       const main=this.active(victim.side)?.kind==='giorno';
@@ -966,6 +1419,11 @@ class Combate {
     if(dragon&&!this.blocked(victim)){
       const prevented=value*.35;
       value-=prevented;dragon.absorbed+=prevented;
+    }
+    if(victim.futureWardUntil>this.time&&!attack.periodic&&value>0){
+      victim.futureWardUntil=0;
+      value*=.45;
+      this.record('protege',victim,source);
     }
     const priorShield = victim.shield;
     if (removeShield||attack.antiMagic) victim.shield = 0;
@@ -1480,7 +1938,7 @@ function movementSpeed(unit,now){
   const base=Math.min(48,26+unit.speed*.065);
   const wall=unit.wallBoost?.until>now?unit.wallBoost.stacks*unit.wallBoost.perBounce:0;
   const assist=unit.pucciAssistUntil>now?.15:0;
-  return base*(unit.singularKnockbackUntil>now?1.35:1)*pucciMultiplier(unit,now)*(1+wall+assist);
+  return base*(unit.singularKnockbackUntil>now?1.35:1)*pucciMultiplier(unit,now)*(1+wall+assist)*(unit.chainsawSlowUntil>now?.78:1)*(unit.fateBoostUntil>now?1.25:1)*(unit.fateSlowUntil>now?unit.fateSlowFactor:1)*(unit.ovChillUntil>now?.70:1)*(unit.ovRushUntil>now?1.15:1)*(unit.avRushUntil>now?1.20:1)*(unit.avSlowUntil>now?unit.avSlowFactor:1)*(unit.avRewind?.until>now/1000?1+unit.avRewind.rush:1);
 }
 function move(m,s,unit,dt=DT){
   const now=m.combat.time;
@@ -1999,6 +2457,120 @@ const bossKits={
 };
 const BOSS_FINISH_FX=.33;
 
+const muzanKit={name:'Costelas do Castelo',wind:.52,cooldown:9,ratio:1.42,halfWidth:2.4};
+bossKits.world_muzan=muzanKit;
+
+function queueSlayer(m,f,enemy,role){
+  const kit=slayerKits[f.kind],bench=role==='reserva',cfg=bench?kit.bench:kit.main;
+  const side=m.sides[f.side],carrier=side.team[side.slot];
+  (m.slayerMoves??=[]).push({f,carrier,bench,at:m.t+cfg.wind,born:m.t,shots:0});
+  f.ready=m.t+cfg.cd;
+  f.skillReady=m.combat.time+cfg.cd*1000;
+  if(!bench)f.actions++;
+  m.combat.record('especial',f,enemy,{name:bench?kit.assist:kit.name,role});
+}
+
+function stepSlayerMoves(m){
+  if(!m.slayerMoves?.length)return;
+  const c=m.combat;
+  m.slayerMoves=m.slayerMoves.filter(q=>{
+    const {f,carrier,bench}=q,origin=m.sides[f.side],enemy=m.sides[1-f.side];
+    const target=enemy.team[enemy.slot];
+    if(!c.alive(f)||!c.present(carrier)||(q.shots===0&&c.blocked(f))||!target||!c.present(target))return false;
+    if(m.t+1e-8<q.at)return true;
+    const kit=slayerKits[f.kind],cfg=bench?kit.bench:kit.main;
+    const angle=q.angle??=Math.atan2(enemy.y-origin.y,enemy.x-origin.x);
+    const stat=kit.stat??'attack',ratio=cfg.sequence?.[q.shots]??cfg.ratio;
+    const attack={damage:f[stat]*ratio,magic:stat==='magic',ignoreDefense:cfg.pierce??0};
+    const key=f.kind.slice(7);
+    if(cfg.heal&&q.shots===0&&carrier.hp<carrier.maxHp){
+      c.heal(carrier,f.magic*cfg.heal);
+      bossEffect(m,'slayer_muzan_heal',origin.x,origin.y);
+    }
+    if(key==='zenitsu'&&!bench){
+      origin.dash={art:'slayer_zenitsu_dash',slayer:q,born:m.t,angle,attack,speed:cfg.speed,duration:cfg.duration};
+      return false;
+    }
+    const degrees=cfg.angles?.[q.shots]??(cfg.spread?(q.shots===0?-1:1)*cfg.spread:0);
+    const heading=angle+degrees*Math.PI/180;
+    const ux=Math.cos(heading),uy=Math.sin(heading);
+    const lateral=cfg.spread?(q.shots===0?1.1:-1.1):0;
+    target.lastOffense={...attack,projectile:true};
+    m.shots.push({kind:'bossShot',f,side:f.side,art:'slayer_'+key+(bench?'_support':'_shot'),slayer:q,
+      angle:heading,born:m.t,x:Math.max(0,Math.min(100,origin.x+R*ux-uy*lateral)),
+      y:Math.max(0,Math.min(50,origin.y+R*uy+ux*lateral)),
+      left:cfg.range,speed:cfg.speed,radius:cfg.radius,attack:{...attack,projectile:true}});
+    q.shots++;
+    const count=cfg.sequence?.length??(cfg.gap?2:1);
+    if(q.shots<count){q.at+=cfg.gap;return true;}
+    return false;
+  });
+}
+
+function slayerHit(m,q,target,attack,point,angle){
+  const {f,bench}=q,c=m.combat,first=c.log.length;
+  c.hit(f,target,attack);
+  const hit=c.log.slice(first).find(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id);
+  if(!hit)return;
+  const key=f.kind.slice(7);
+  bossEffect(m,'slayer_'+key+'_impact',point.x,point.y,angle);
+  if(q.basic)return;
+  const kit=slayerKits[f.kind],cfg=bench?kit.bench:kit.main;
+  if(cfg.leech&&hit.hp>0&&f.hp<f.maxHp&&c.alive(f)){
+    c.heal(f,hit.hp*cfg.leech);
+    const {x,y}=m.sides[f.side];
+    bossEffect(m,'slayer_muzan_heal',x,y);
+  }
+  if(!c.present(target))return;
+  if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+  if(!cfg.dot)return;
+  if(key==='inosuke'){
+    if(q.woundTarget!==target.id){q.woundTarget=target.id;q.woundHits=0;}
+    if(++q.woundHits<2)return;
+  }
+  const [ratio,period,ticks]=cfg.dot;
+  if(key==='kokushibo'){
+    q.moonTargets??=new Set();
+    if(q.moonTargets.has(target.id))return;
+    q.moonTargets.add(target.id);
+  }
+  const dotKey={tanjiro:'tanjiro_brasas',inosuke:'inosuke_ferida',kokushibo:'kokushibo_luas'}[key];
+  applyDot(m,f,target,dotKey,f[kit.stat??'attack']*ratio,period,ticks);
+}
+
+function queueMuzan(m,f,enemy,role){
+  if(role!=='principal')return;
+  const source=m.sides[f.side],target=m.sides[enemy.side];
+  const angle=Math.atan2(target.y-source.y,target.x-source.x);
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const lines=[-13,0,13].map(offset=>{
+    const x=source.x-uy*offset,y=source.y+ux*offset;
+    return [{x:x-ux*18,y:y-uy*18},{x:x+ux*94,y:y+uy*94}];
+  });
+  (m.muzanFields??=[]).push({f,lines,at:m.t+muzanKit.wind,end:m.t+muzanKit.wind+.25,active:false,
+    halfWidth:muzanKit.halfWidth});
+  f.ready=m.t+muzanKit.cooldown;
+  f.skillReady=m.combat.time+muzanKit.cooldown*1000;
+  f.actions++;
+  m.combat.record('especial',f,enemy,{name:muzanKit.name,role});
+}
+
+function stepMuzan(m){
+  if(!m.muzanFields?.length)return;
+  const c=m.combat;
+  m.muzanFields=m.muzanFields.filter(field=>{
+    const f=field.f,side=m.sides[1-f.side],target=side.team[side.slot];
+    if(!c.present(f)||!target||!c.present(target)||m.t>=field.end)return false;
+    if(field.active||m.t+1e-8<field.at)return true;
+    field.active=true;
+    const touched=field.lines.some(([a,b])=>
+      traceHit(a.x-side.x,a.y-side.y,b.x-a.x,b.y-a.y,R+field.halfWidth));
+    if(touched)bossHit(m,f,target,{damage:f.attack*muzanKit.ratio,area:true},side,0);
+    else note(m,muzanKit.name+' · errou');
+    return true;
+  });
+}
+
 function queueBossMove(m,f,enemy,role){
   if(role!=='principal')return;
   const kit=bossKits[f.kind],origin=m.sides[f.side],target=m.sides[enemy.side];
@@ -2069,11 +2641,20 @@ function stepBossShot(m,s,target,other,previous){
   const t=c<=0?0:a>0&&disc>=0?(-b-Math.sqrt(disc))/a:Infinity;
   if(t>=0&&t<=1){
     const nx=rx+t*dx,ny=ry+t*dy,len=Math.hypot(nx,ny)||1;
-    bossHit(m,s.f,target,s.attack,{x:ox+t*vx+R*nx/len,y:oy+t*vy+R*ny/len},s.angle);
+    const point={x:ox+t*vx+R*nx/len,y:oy+t*vy+R*ny/len};
+    if(s.slayer)slayerHit(m,s.slayer,target,s.attack,point,s.angle);
+    else if(s.chainsaw)chainsawHit(m,s.chainsaw,target,s.attack,point,s.angle);
+    else if(s.avulsos)avHit(m,s.avulsos,target,s.attack,point,s.angle);
+    else if(s.overlord)ovHit(m,s.overlord,target,s.attack,point,s.angle);
+    else if(s.fate)fateHit(m,s.f,target,s.fate,point,s.angle,{projectile:true,skill:s.attack.skill});
+    else bossHit(m,s.f,target,s.attack,point,s.angle);
     return false;
   }
   s.x+=distance*ux;s.y+=distance*uy;s.left-=distance;
   if(distance>=s.speed*DT-1e-8&&s.left>1e-8)return true;
+  if(s.avulsos)avFx(m,avKey(s.f)+'_dissipacao',s,13,s.angle);
+  if(s.overlord)ovFx(m,ovKey(s.f)+'_dissipacao',s,15,s.angle);
+  if(s.fate)fateEffect(m,fateOwner(s.f)+'_dissipacao',s,s.angle,15);
   note(m,s.f.skill+' · errou');
   return false;
 }
@@ -2246,8 +2827,519 @@ function stepSingular(m,previous){
   for(const e of due)if(c.alive(e.f))e.run();
 }
 
+function castChainsaw(m,f,enemy,role){
+  const c=m.combat, bench=role==='reserva',kit=chainsawKits[f.kind];
+  const cfg=bench?kit.bench:kit.main;
+  if(!cfg)return;
+  const side=m.sides[f.side],carrier=side.team[side.slot],other=m.sides[enemy.side];
+  const move={f,carrier,cfg,born:m.t,at:m.t+cfg.wind,index:0};
+  if(cfg.area)move.zones=[{x:other.x,y:other.y}];
+  if(cfg.area==='escuridao'){
+    const x=other.x<50?Math.min(95,other.x+18):Math.max(5,other.x-18);
+    move.zones.push({x,y:other.y<25?Math.min(45,other.y+9):Math.max(5,other.y-9)});
+  }
+  if(cfg.ward)carrier.futureWardUntil=c.time+2000;
+  else (m.chainsawMoves??=[]).push(move);
+  f.ready=m.t+cfg.cd;
+  f.skillReady=c.time+cfg.cd*1000;
+  if(!bench)f.actions++;
+  c.record('especial',f,enemy,{name:cfg.name,role});
+}
+
+function launchChainsaw(m,f,from,angle,cfg,basic=false){
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const attack={damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,projectile:!cfg.dash,skill:!basic};
+  if(cfg.dash){
+    from.dash={chainsaw:{f,cfg},art:cfg.art,angle,born:m.t,attack,speed:114,duration:.32};
+    return;
+  }
+  const target=m.combat.active(1-f.side);
+  if(target&&!basic)target.lastOffense=attack;
+  m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.art,chainsaw:{f,cfg},angle,born:m.t,
+    x:Math.max(0,Math.min(100,from.x+R*ux)),y:Math.max(0,Math.min(50,from.y+R*uy)),
+    left:cfg.range??59,speed:cfg.speed??126,radius:cfg.radius??1.28,attack});
+}
+
+function chainsawHit(m,{f,cfg},target,attack,point,angle){
+  const c=m.combat,first=c.log.length;
+  c.hit(f,target,attack);
+  const hit=c.log.slice(first).find(e=>e.type==='dano'&&e.target===target.id&&e.actor===f.id);
+  if(!hit)return;
+  bossEffect(m,cfg.impact,point.x,point.y,angle);
+  if(cfg.leech&&hit.hp>0)c.heal(f,hit.hp*cfg.leech);
+  if(!c.present(target))return;
+  if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+  if(cfg.slow)applyNegative(target,'chainsawSlowUntil',c.time+1250);
+  if(cfg.follow){
+    (m.chainsawMarks??=[]).push({f,target,at:m.t+.65,born:m.t});
+  }
+  if(cfg.bleed)applyDot(m,f,target,'denji_ferida',f.attack*.10,.5,3);
+}
+
+function stepChainsaw(m){
+  const c=m.combat;
+  m.chainsawMarks=(m.chainsawMarks??[]).filter(mark=>{
+    const {f,target}=mark;
+    if(!c.alive(f)||!c.present(target))return false;
+    if(m.t+1e-8<mark.at)return true;
+    chainsawHit(m,{f,cfg:{impact:'makima_ruptura'}},target,
+      {damage:f.magic*.55,magic:true,area:true},m.sides[target.side],0);
+    return false;
+  });
+  m.chainsawMoves=(m.chainsawMoves??[]).filter(move=>{
+    const {f,carrier,cfg,zones}=move;
+    if(!c.alive(f)||!c.present(carrier)||(move.index===0&&c.blocked(f)))return false;
+    if(m.t+1e-8<move.at)return true;
+    const from=m.sides[f.side],other=m.sides[1-f.side],target=c.active(1-f.side);
+    if(!target||!c.present(target))return false;
+    if(zones){
+      if(cfg.area==='escuridao')for(const z of zones)bossEffect(m,'escuridao_maos',z.x,z.y,0,cfg.radius);
+      if(cfg.area==='raposa')bossEffect(m,'aki_mordida',zones[0].x,zones[0].y,0,cfg.radius);
+      if(cfg.area==='power')bossEffect(m,'power_martelo',zones[0].x,zones[0].y,0,cfg.radius);
+      if(zones.some(z=>Math.hypot(other.x-z.x,other.y-z.y)<=cfg.radius)){
+        chainsawHit(m,move,target,{area:true,damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic},other,0);
+      }else note(m,cfg.name+' · errou');
+      return false;
+    }
+    const heading=move.heading??=Math.atan2(other.y-from.y,other.x-from.x);
+    if(cfg.evasion)carrier.chainsawEvadeUntil=c.time+600;
+    launchChainsaw(m,f,from,heading+(cfg.angles?.[move.index]??0)*Math.PI/180,cfg);
+    if(++move.index>=(cfg.angles?.length??1))return false;
+    move.at+=cfg.gap;
+    return true;
+  });
+}
+
+function fateOwner(f){return f.kind==='fate_gilgamesh'?'gil':f.kind.slice(5);}
+function fateAngle(from,to){return Math.atan2(to.y-from.y,to.x-from.x);}
+function fatePoint(p){return {x:p.x,y:p.y};}
+function fateShift(p,a,n){return {x:p.x+n*Math.cos(a),y:p.y+n*Math.sin(a)};}
+function fateClamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
+function fateArenaPoint(p,lx,ly){return {x:fateClamp(p.x,lx,100-lx),y:fateClamp(p.y,ly,50-ly)};}
+function fateSector(o,a,p,r,half){
+ const theta=fateAngle(o,p)-a;
+ return Math.hypot(p.x-o.x,p.y-o.y)<=r&&Math.abs(Math.atan2(Math.sin(theta),Math.cos(theta)))<=half;
+}
+function fateEffect(m,art,p,angle=0,width=18,extra={}){
+ (m.fateFx??=[]).push({art,...fatePoint(p),angle,width,born:m.t,...extra});
+}
+function fateHit(m,f,target,cfg,at,angle=0,properties={}){
+ const c=m.combat,start=c.log.length;
+ c.hit(f,target,{damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,...properties});
+ const hit=c.log.slice(start).some(e=>e.type==='dano'&&e.target===target.id&&e.actor===f.id);
+ if(!hit)return false;
+ fateEffect(m,fateOwner(f)+'_impacto',at,angle,18,{side:f.side});
+ if(cfg.slow&&c.present(target)){
+  const at=c.time+1400;
+  applyNegative(target,'fateSlowUntil',at);
+  if(target.fateSlowUntil===at)target.fateSlowFactor=1-cfg.slow;
+ }
+ return true;
+}
+function fateLaunch(m,f,cfg,p,a,basic=false,offset=R){
+ const where=fateArenaPoint(fateShift(p,a,offset),0,0);
+ const victim=m.combat.active(1-f.side);
+ const damage=f[cfg.magic?'magic':'attack']*cfg.ratio;
+ if(victim&&!basic)victim.lastOffense={damage,magic:!!cfg.magic,projectile:true};
+ m.shots.push({kind:'bossShot',f,fate:cfg,...where,angle:a,side:f.side,born:m.t,left:cfg.range,attack:{damage,magic:!!cfg.magic,projectile:true,skill:!basic},
+   radius:cfg.radius??1.05,speed:cfg.speed??110,width:cfg.width,basic});
+}
+function fateContact(previous,relative,dx,dy,r){
+ const rx=previous.x-relative.x,ry=previous.y-relative.y;
+ const d=dx*dx+dy*dy,b=rx*dx+ry*dy,c=rx*rx+ry*ry-r*r,disc=b*b-d*c;
+ return c<=0?0:d>0&&disc>=0?(-b-Math.sqrt(disc))/d:Infinity;
+}
+function fateCast(m,f,enemy,role){
+ const bench=role==='reserva',cfg=FATE_KITS[f.kind][bench?'bench':'main'];
+ const c=m.combat,side=m.sides[f.side],other=m.sides[1-f.side],carrier=side.team[side.slot];
+ const ready=bench?'fateBenchReady':'fateMainReady';
+ if((f[ready]??0)>m.t+1e-8||!c.present(carrier)||c.blocked(f))return false;
+ f[ready]=m.t+cfg.cd;
+ f.ready=f[ready];
+ c.record('especial',f,enemy,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ const heading=fateAngle(side,other);
+ const moves=m.fateMoves??=[];
+ if(cfg.ward){
+  carrier.fateWard={art:cfg.ward,born:m.t,until:m.t+cfg.duration,source:f,projectile:!!cfg.projectile,capacity:1.2*f.defense};
+ }else if(cfg.traps){
+  const hazards=m.fateTraps??=[];
+  for(const [forward,side] of [[5,-2.4],[19,2.4]]){
+   const p=fateArenaPoint(fateShift(fateShift(other,heading,forward),heading+Math.PI/2,side),8,8);
+   hazards.push({...p,born:m.t,armed:m.t+.32,until:m.t+3.12,r:7,f});
+  }
+ }else if(cfg.portals){
+  const aim={point:null};
+  cfg.portals.forEach((y,i)=>{
+   const place=fateArenaPoint(fateShift(fateShift(side,heading,cfg.offset),heading+Math.PI/2,y),5,6);
+   moves.push({f,carrier,cfg,place,born:m.t,at:m.t+cfg.wind+i*.095,aim});
+  });
+ }else moves.push({f,carrier,cfg,at:m.t+cfg.wind,born:m.t});
+ return true;
+}
+function fateStep(m,previous){
+ const c=m.combat;
+ if(m.fateFx)m.fateFx=m.fateFx.filter(f=>m.t-f.born<.29);
+ if(m.fatePortals)m.fatePortals=m.fatePortals.filter(p=>m.t-p.born<.14);
+ if(m.fateTraps)m.fateTraps=m.fateTraps.filter(z=>{
+  if(m.t>=z.until||!c.alive(z.f))return false;
+  if(m.t+1e-8<z.armed)return true;
+  const to=m.sides[1-z.f.side],target=to.team[to.slot];
+  if(!target||!c.present(target))return true;
+  const [x,y]=m.t-DT<z.armed?[to.x,to.y]:previous[1-z.f.side];
+  const d=fateContact({x,y},z,to.x-x,to.y-y,z.r);
+  if(d>=0&&d<=1){
+   fateHit(m,z.f,target,{ratio:.80,magic:true},to,0,{area:true});
+   return false;
+  }
+  return true;
+ });
+ if(!m.fateMoves?.length)return;
+ const next=[];
+ for(const move of m.fateMoves){
+  const {f,carrier,cfg}=move;
+  if(!c.alive(f)||!c.present(carrier)||c.blocked(f))continue;
+  if(m.t+1e-8<move.at){next.push(move);continue;}
+  const from=m.sides[f.side],to=m.sides[1-f.side],target=to.team[to.slot];
+  if(!target||!c.present(target))continue;
+  const a=move.angle??fateAngle(from,to);
+  if(cfg.gaze||cfg.cut||cfg.branch&&Math.hypot(to.x-from.x,to.y-from.y)<=22){
+   const radius=cfg.gaze?24:18,half=(cfg.gaze?23:38)*Math.PI/180;
+   const heading=cfg.gaze?a:a+(cfg.cut?-7:7)*Math.PI/180;
+   fateEffect(m,cfg.gaze?'rider_olhos':'archer_corte',from,heading,cfg.gaze?null:27,{sector:{radius,half}});
+   if(fateSector(from,heading,to,radius,half))
+    fateHit(m,f,target,cfg.gaze?cfg:{ratio:.64},to,heading,{area:true});
+   if(cfg.follow)next.push({f,carrier,cfg:cfg.follow,at:m.t+.35,born:m.t,angle:a});
+   if(cfg.branch)next.push({f,carrier,cfg:{cut:true},at:m.t+.12,born:m.t,angle:a});
+  }else if(cfg.dash){
+   from.dash={fate:true,art:cfg.dash,cfg,angle:a,born:m.t,speed:cfg.speed,duration:cfg.duration};
+  }else if(move.place){
+   move.aim.point??=fatePoint(to);
+   fateLaunch(m,f,cfg,move.place,fateAngle(move.place,move.aim.point),false,0);
+   (m.fatePortals??=[]).push({...move.place,born:m.t});
+  }else{
+   fateLaunch(m,f,cfg,from,a);
+  }
+ }
+ m.fateMoves=next;
+}
+
+function fateDashEnd(m,f,dash,point,miss){
+ if(miss)fateEffect(m,fateOwner(f)+'_dissipacao',fateShift(point,dash.angle,R),dash.angle,16);
+ if(dash.cfg.boost)f.fateBoostUntil=m.combat.time+1400;
+}
+
+const ovKey=f=>f.kind.slice(3);
+const ovActive=(m,i)=>m.sides[i].team[m.sides[i].slot];
+function ovFx(m,art,p,width,angle=0,extra={}){
+ (m.overlordFx??=[]).push({art,x:p.x,y:p.y,born:m.t,width,angle,...extra});
+}
+function ovStart(m,f,enemy,role){
+ const c=m.combat,bench=role==='reserva',cfg=OVERLORD_KITS[f.kind][bench?'bench':'main'];
+ const limit=bench?'ovBenchReady':'ovMainReady';
+ const side=m.sides[f.side],foe=m.sides[1-f.side],carrier=ovActive(m,f.side);
+ if((f[limit]??0)>m.t+1e-8||!c.present(carrier)||c.blocked(f))return false;
+ f[limit]=m.t+cfg.cd;f.ready=f[limit];f.skillReady=c.time+cfg.cd*1000;
+ c.record('especial',f,enemy,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ if(cfg.ward){
+  carrier.ovWard={f,capacity:cfg.ward*f.defense,born:m.t,until:m.t+cfg.duration,counter:cfg.counter};
+  return true;
+ }
+ const move={f,carrier,cfg,born:m.t,at:m.t+cfg.wind};
+ if(cfg.area&&cfg.area!=='aura'){
+  move.zone=fatePoint(foe);
+  move.angle=fateAngle(side,foe)+(cfg.area==='wall'?Math.PI/2:0);
+ }
+ (m.ovMoves??=[]).push(move);
+ return true;
+}
+function ovWardHit(c,carrier,value){
+ const w=carrier.ovWard,m=c.arena;
+ if(!w||!m||m.t>=w.until||value<=0)return value;
+ const prevented=Math.min(w.capacity,value);
+ if(prevented<=0)return value;
+ w.capacity-=prevented;
+ const side=m.sides[carrier.side];
+ ovFx(m,'albedo_bloqueio',side,17);
+ c.record('protege',w.f,carrier,{absorbed:prevented});
+ note(m,'Albedo · '+Math.round(prevented)+' de dano bloqueado');
+ if(w.counter&&c.present(carrier)&&!c.blocked(carrier)){
+  w.counter=false;
+  const angle=fateAngle(side,m.sides[1-carrier.side]);
+  const cfg={art:'albedo_revide',ratio:1.15,range:40,speed:124,width:19};
+  (m.ovMoves??=[]).push({f:w.f,carrier,cfg,born:m.t,at:m.t+.13,angle});
+ }
+ if(w.capacity<=1e-8)delete carrier.ovWard;
+ return value-prevented;
+}
+function ovLaunch(m,f,carrier,cfg,a,basic=false){
+ const side=m.sides[f.side];
+ const attack={damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,skill:!basic};
+ if(cfg.dash){
+  side.dash={overlord:{f,cfg,carrier},art:cfg.art,born:m.t,angle:a,speed:142,duration:.34,attack};
+  return;
+ }
+ const start=fateArenaPoint(fateShift(side,a,R),0,0);
+ const enemy=ovActive(m,1-f.side);
+ if(enemy&&!basic)enemy.lastOffense={...attack,projectile:true};
+ m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.art,overlord:{f,cfg,carrier},angle:a,born:m.t,...start,
+  left:cfg.range,speed:cfg.speed,radius:cfg.radius??1.15,attack:{...attack,projectile:true}});
+}
+function ovHit(m,{f,cfg,carrier},target,attack,p,a=0){
+ const c=m.combat,start=c.log.length;
+ c.hit(f,target,attack);
+ const hit=c.log.slice(start).find(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id);
+ if(!hit)return false;
+ ovFx(m,ovKey(f)+'_impacto',p,16,a);
+ if(cfg.leech||cfg.allyLeech){
+  const ally=cfg.allyLeech?carrier:f;
+  if(hit.hp>0&&ally.hp<ally.maxHp&&c.present(ally)){
+   const before=ally.hp;
+   c.heal(ally,hit.hp*(cfg.leech??cfg.allyLeech));
+   if(ally.hp>before)ovFx(m,'shalltear_cura',m.sides[ally.side],13,0,{follow:ally});
+  }
+ }
+ if(!c.present(target))return true;
+ if(cfg.stun)applyNegative(target,'stunUntil',c.time+cfg.stun);
+ if(cfg.slow){const end=c.time+1400;applyNegative(target,'ovChillUntil',end);}
+ if(cfg.dot){const [ratio,count]=cfg.dot;applyDot(m,f,target,'overlord_hellfire',f.magic*ratio,.55,count);}
+ return true;
+}
+function ovInZone(cfg,zone,a,p){
+ const dx=p.x-zone.x,dy=p.y-zone.y;
+ if(cfg.area==='wall')return Math.abs(dx*Math.cos(a)+dy*Math.sin(a))<=cfg.halfLength&&Math.abs(-dx*Math.sin(a)+dy*Math.cos(a))<=cfg.radius;
+ return Math.hypot(dx,dy)<=cfg.radius;
+}
+function ovStep(m){
+ const c=m.combat;
+ if(m.overlordFx)m.overlordFx=m.overlordFx.filter(x=>m.t-x.born<(x.duration??.34));
+ if(!m.ovMoves?.length)return;
+ // A counter can be queued while the current cast is resolving.
+ const queued=m.ovMoves;
+ m.ovMoves=[];
+ for(const move of queued){
+  const {f,cfg,carrier}=move;
+  if(!c.alive(f)||!c.present(carrier)||c.blocked(f))continue;
+  if(m.t+1e-8<move.at){m.ovMoves.push(move);continue;}
+  const side=m.sides[f.side],other=m.sides[1-f.side],target=ovActive(m,1-f.side);
+  if(!target||!c.present(target))continue;
+  const angle=move.angle??fateAngle(side,other);
+  if(cfg.area){
+   const zone=move.zone??fatePoint(side);
+   ovFx(m,cfg.burst,zone,cfg.area==='wall'?42:cfg.radius*2.28,angle,{cfg});
+   if(ovInZone(cfg,zone,angle,other))
+    ovHit(m,move,target,{area:true,damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic},other,angle);
+   else note(m,cfg.name+' · errou');
+  }else{
+   if(cfg.boost){
+    carrier.ovRushUntil=c.time+900;
+   }
+   ovLaunch(m,f,carrier,cfg,angle);
+  }
+ }
+}
+
+const avKey=f=>f.kind.slice(3);
+function avFx(m,art,p,width,angle=0,extra={}){
+ if(art)(m.avFx??=[]).push({art,...fatePoint(p),width,angle,born:m.t,...extra});
+}
+function avCast(m,f,target,role){
+ const c=m.combat,bench=role==='reserva',cfg=AV_KITS[f.kind][bench?'bench':'main'];
+ if(!cfg)return false;
+ const carrier=ovActive(m,f.side),other=m.sides[1-f.side];
+ const key=bench?'avBenchReady':'avMainReady';
+ if(!c.alive(f)||!c.present(carrier)||c.blocked(f)||(f[key]??0)>m.t+1e-8)return false;
+ f[key]=m.t+cfg.cd;f.ready=f[key];f.skillReady=c.time+cfg.cd*1000;
+ c.record('especial',f,target,{name:cfg.name,role});announce(m,f,cfg.name,role);
+ if(!bench)f.actions++;
+ const q={f,carrier,cfg,born:m.t,at:m.t+cfg.wind};
+ if(cfg.shape==='circle'||cfg.trap)q.p=fatePoint(other);
+ if(cfg.rewind?.position)avStartRewind(m,q);
+ (m.avMoves??=[]).push(q);
+ return true;
+}
+function avShield(m,q){
+ const {f,carrier,cfg}=q;
+ carrier.avWard={f,carrier,cfg,capacity:f.defense*cfg.ward,born:m.t,until:m.t+(cfg.wardTime??cfg.duration)};
+}
+function avBlock(c,carrier,value){
+ const w=carrier.avWard,m=c.arena;
+ if(!m||!w||m.t>=w.until||value<=0)return value;
+ const absorbed=Math.min(value,w.capacity);
+ if(absorbed<=0)return value;
+ w.capacity-=absorbed;
+ c.record('protege',w.f,carrier,{absorbed});
+ avFx(m,avKey(w.f)+'_impacto',m.sides[carrier.side],15);
+ if(w.cfg.counter&&!w.riposted){
+  w.riposted=true;
+  (m.avMoves??=[]).push({f:w.f,carrier,cfg:w.cfg.counter,born:m.t,at:m.t+w.cfg.counter.wait});
+ }
+ if(w.capacity<=1e-8)delete carrier.avWard;
+ return value-absorbed;
+}
+function avDamage(f,cfg,basic=false){
+ return {damage:f[cfg.magic?'magic':'attack']*cfg.ratio,magic:!!cfg.magic,
+  skill:!basic,ignoreDefense:cfg.pierce??0};
+}
+function avLaunch(m,q,from,angle,basic=false){
+ const {f,cfg}=q,attack=avDamage(f,cfg,basic);
+ if(cfg.dash){
+  from.dash={avulsos:q,art:cfg.shot,born:m.t,angle,speed:cfg.speed,duration:cfg.duration,attack};
+  return;
+ }
+ const p=q.origin??fateShift(from,angle,R);
+ if(p.x<0||p.x>100||p.y<0||p.y>50)return;
+ m.shots.push({kind:'bossShot',f,side:f.side,art:cfg.shot,avulsos:q,angle,born:m.t,...fatePoint(p),left:cfg.range,speed:cfg.speed,radius:cfg.radius,attack:{...attack,projectile:true}});
+}
+function avHit(m,q,target,attack,point,angle){
+ const {f,carrier,cfg}=q,c=m.combat,start=c.log.length;
+ if(!c.present(target))return;
+ c.hit(f,target,attack);
+ if(!c.log.slice(start).some(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id))return;
+ avFx(m,cfg.impact??avKey(f)+'_impacto',point,cfg.impact?23:14,angle);
+ if(q.army&&++q.army.hits===2){
+  const rival=m.sides[target.side];
+  avFx(m,'jinwoo_cruz',rival,21);
+  c.hit(f,target,{damage:f.attack*.65,area:true,skill:true});
+ }
+ if(!c.present(target))return;
+ if(cfg.stun){
+  const end=c.time+cfg.stun;
+  applyNegative(target,'stunUntil',end);
+  if(cfg.freezeArt&&target.stunUntil===end)target.avFreeze={art:cfg.freezeArt,born:m.t,until:end};
+ }
+ if(cfg.exposure)applyNegative(target,'avExposedUntil',c.time+cfg.exposure);
+ if(cfg.slow){
+  const end=c.time+cfg.slow;
+  applyNegative(target,'avSlowUntil',end);
+  if(target.avSlowUntil===end){target.avSlowFactor=1-(cfg.slowFactor??.25);target.avSlowStart=m.t;}
+ }
+ if(cfg.dot){
+  const [key,ratio,period,ticks]=cfg.dot;
+  applyDot(m,f,target,key,f[cfg.magic?'magic':'attack']*ratio,period,ticks);
+ }
+ const mark=fatePoint(m.sides[target.side]);
+ if(cfg.blackFlash)carrier.avBlackFlash={target,until:m.t+1.1,born:m.t};
+
+ if(cfg.volley){
+  for(const [dy,wait] of [[-8,.23],[8,.42]]){
+   const origin=fateArenaPoint({x:mark.x-12*(f.side?-1:1),y:mark.y+dy},4,4);
+   const shot={shot:'kurumi_disparo',ratio:.62,magic:true,range:34,speed:110,radius:1.1};
+   (m.avMoves??=[]).push({f,carrier,cfg:shot,origin,angle:fateAngle(origin,mark),born:m.t,at:m.t+wait});
+  }
+ }
+}
+function avStep(m){
+ if(m.avFx)m.avFx=m.avFx.filter(e=>m.t-e.born<(e.duration??.42));
+ avTemporalStep(m);
+ const pending=m.avMoves;
+ if(!pending?.length)return;
+ const c=m.combat;
+ m.avMoves=[];
+ for(const q of pending){
+  const {f,carrier,cfg}=q;
+  if(!c.alive(f)||!c.present(carrier)||(!q.released&&c.blocked(f)))continue;
+  if(m.t+1e-8<q.at){m.avMoves.push(q);continue;}
+  const here=m.sides[f.side],other=m.sides[1-f.side],target=ovActive(m,1-f.side);
+  if(!target||!c.present(target))continue;
+  const angle=q.angle??fateAngle(here,other);
+  if(cfg.ward)avShield(m,q);
+  if(cfg.rewind&&!cfg.rewind.position)avStartRewind(m,q);
+  if(cfg.army){
+   q.army={hits:0};
+   const mark=fatePoint(other);
+   const origin=fateArenaPoint(fateShift(mark,angle+Math.PI/2*(f.side?-1:1),13),4,4);
+   const wing={shot:'jinwoo_beru',ratio:1.15,range:38,speed:118,radius:2.6};
+   m.avMoves.push({f,carrier,cfg:wing,army:q.army,origin,angle:fateAngle(origin,mark),born:m.t,at:m.t+.32});
+  }
+  if(cfg.trap){
+   (m.avTraps??=[]).push({...q,born:m.t,until:m.t+cfg.trap});
+   continue;
+  }
+  if(cfg.boost){carrier.avBoostUntil=c.time+cfg.boost;carrier.avBoostStart=m.t;}
+  if(cfg.rush){carrier.avRushUntil=c.time+cfg.rush;carrier.avRushStart=m.t;}
+  if(cfg.shape){
+   const p=q.p??fatePoint(here);
+   avFx(m,cfg.burst,p,cfg.radius*(cfg.shape==='sector'?1.16:2.14),cfg.shape==='sector'?angle:0,{cfg,aim:angle});
+   const inside=cfg.shape==='sector'?fateSector(p,angle,other,cfg.radius,cfg.half):Math.hypot(p.x-other.x,p.y-other.y)<=cfg.radius;
+   if(cfg.iceField){
+    (m.avIceFields??=[]).push({...q,p,born:m.t,holdUntil:m.t+cfg.iceField.hold,until:m.t+cfg.iceField.release});
+    const pulse={shape:'circle',radius:cfg.radius,burst:'esdeath_ruptura',ratio:cfg.iceField.ratio,magic:true};
+    m.avMoves.push({f,carrier,p,cfg:pulse,released:true,born:m.t,at:m.t+cfg.iceField.release});
+   }
+   if(cfg.pulse)m.avMoves.push({f,carrier,p,cfg:cfg.pulse,born:m.t,at:m.t+cfg.pulse.wait});
+   if(inside)avHit(m,q,target,{...avDamage(f,cfg),area:true},other,angle);
+   else note(m,(cfg.name??f.skill)+' · errou');
+  }
+  if(cfg.shot)avLaunch(m,q,here,angle);
+ }
+}
+
+function avStartRewind(m,{f,carrier,cfg}){
+ const time=cfg.rewind,side=m.sides[carrier.side];
+ const checkpoint={x:side.x,y:side.y,vx:side.vx,vy:side.vy};
+ carrier.avRewind={f,...time,checkpoint,hp:carrier.hp,start:m.t,until:m.t+time.delay};
+}
+function avFieldsHold(m,shot){
+ const holds=m.avIceFields;
+ if(!holds?.length||!shot.attack?.projectile)return false;
+ return holds.some(z=>z.f.side!==shot.side&&m.t<z.holdUntil&&Math.hypot(z.p.x-shot.x,z.p.y-shot.y)<=z.cfg.radius);
+}
+function avTemporalStep(m){
+ const c=m.combat;
+ if(m.avIceFields?.length)m.avIceFields=m.avIceFields.filter(z=>m.t<z.until);
+ if(m.avTraps?.length)m.avTraps=m.avTraps.filter(q=>{
+  if(m.t>=q.until||!c.alive(q.f)||!c.present(q.carrier))return false;
+  const target=ovActive(m,1-q.f.side),other=m.sides[1-q.f.side];
+  if(!target||!c.present(target)||Math.hypot(q.p.x-other.x,q.p.y-other.y)>q.cfg.radius)return true;
+  avFx(m,'esdeath_ruptura',q.p,2.14*q.cfg.radius,0,{cfg:{shape:'circle',radius:q.cfg.radius}});
+  avHit(m,{...q,cfg:q.cfg.trapHit},target,{...avDamage(q.f,q.cfg.trapHit),area:true},other,0);
+  return false;
+ });
+ for(const side of m.sides){
+  const u=side.team[side.slot];
+  if(!u||!c.present(u))continue;
+  avResolveDalet(m,side,u);
+  avSeekFlash(m,side,u);
+ }
+}
+function avResolveDalet(m,side,u){
+ const rewind=u.avRewind;
+ if(!rewind||m.t+1e-8<rewind.until)return;
+ delete u.avRewind;
+ const old=fatePoint(side),other=m.sides[1-u.side],c=m.combat;
+ const amount=Math.min(Math.max(0,rewind.hp-u.hp)*rewind.ratio,u.maxHp*rewind.cap);
+ if(amount>0)c.heal(u,amount);
+ if(rewind.position&&Math.hypot(other.x-rewind.checkpoint.x,other.y-rewind.checkpoint.y)>=2*R){
+  Object.assign(side,rewind.checkpoint);
+  delete side.dash;
+  avFx(m,'kurumi_dalet',old,18);
+ }
+ if(rewind.position||amount>0)avFx(m,'kurumi_dalet',side,21,0,{follow:u});
+ if(amount>0)note(m,'Dalet · '+Math.round(amount)+' PV recuperados');
+}
+function avSeekFlash(m,side,u){
+ const mark=u.avBlackFlash;
+ if(!mark)return;
+ const c=m.combat,other=m.sides[1-u.side];
+ if(m.t>=mark.until||!c.present(mark.target)){delete u.avBlackFlash;return;}
+ if(c.blocked(u)||side.dash||Math.hypot(side.x-other.x,side.y-other.y)>18)return;
+ delete u.avBlackFlash;
+ const cfg={name:'Black Flash',wind:.14,charge:'yuji_black_charge',dash:true,shot:'yuji_black_dash',
+  impact:'yuji_black_impacto',ratio:1.35,speed:154,duration:.19};
+ (m.avMoves??=[]).push({f:u,carrier:u,cfg,born:m.t,at:m.t+cfg.wind});
+ note(m,'Yuji · Black Flash');
+}
+
 function arenaCast(m,f,enemy,role){
   if(singularSkills[f.kind])return castSingular(m,f,role);
+  if(AV_KITS[f.kind])return avCast(m,f,enemy,role);
+  if(OVERLORD_KITS[f.kind])return ovStart(m,f,enemy,role);
+  if(FATE_KITS[f.kind])return fateCast(m,f,enemy,role);
+  if(chainsawKits[f.kind])return castChainsaw(m,f,enemy,role);
+  if(slayerKits[f.kind])return queueSlayer(m,f,enemy,role);
+  if(f.kind==='world_muzan')return queueMuzan(m,f,enemy,role);
   if(bossKits[f.kind])return queueBossMove(m,f,enemy,role);
   if(divineIds.has(f.kind))return divineCast(m,f,enemy,role);
   if(thirdKits[f.kind])return thirdCast(m,f,enemy,role);
@@ -2737,10 +3829,21 @@ function fireBatch(m,f,art,attack,range,speed,origin){
   if(attack.skill!==false&&!attack.echo&&!attack.reflected){
     const target=to.team[to.slot];if(target)target.lastOffense={...attack,projectile:true,damage:attack.damage??f.attack};
   }
+  if(art==='makima_basico'){
+    launchChainsaw(m,f,from,angle,{art,impact:'makima_ruptura',magic:true,ratio:1,range,speed},true);
+    return;
+  }
+  if(art==='slayer_kokushibo_basic'){
+    const ux=Math.cos(angle),uy=Math.sin(angle);
+    m.shots.push({kind:'bossShot',f,side:f.side,art,slayer:{f,basic:true},angle,born:m.t,
+      x:Math.max(0,Math.min(100,from.x+R*ux)),y:Math.max(0,Math.min(50,from.y+R*uy)),
+      left:range,radius:1.4,speed,attack:{...attack,projectile:true}});
+    return;
+  }
   m.shots.push({kind:'batch',basic:attack.skill===false,art,angle,side:f.side,f,born:m.t,speed,range,radius:projectileRadius[art]??(art==='saitama_soco'?3.2:1),
     x:from.x+(origin?0:R)*Math.cos(angle),y:from.y+(origin?0:R)*Math.sin(angle),attacks:[attack]});
 }
-const mageShots={div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
+const mageShots={av_itachi:'itachi_shuriken',av_kurumi:'kurumi_disparo',av_esdeath:'esdeath_lanca',av_atem:'atem_carta',ov_ainz:'ainz_dardo',ov_demiurge:'demiurge_chama',fate_rin:'rin_gema',fate_gilgamesh:'gil_espada',csm_makima:'makima_basico',slayer_kokushibo:'slayer_kokushibo_basic',div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
 const projectileRadius={asta_corte:2.6,asta_retorno:2,madara_disparo:2,yuno_disparo:1.8,shanks_corte:2.6,broly_onda:2.4,blast_disparo:2,luffy_chicote:2.6,mob_descarga:2.4,vegeta_feixe:2.4,kaido_sopro:3.0,benimaru_corte:2.7,veldora_raio:1.8,luminous_lanca:1.8,anos_fonte:2.1,meliodas_corte:3,meruem_esfera:2.4,meruem_lamina:2,beerus_hakai:5.2,beerus_basico:1.1,kaguya_basico:1.0,shinra_golpe:2.3};
 function quakeRadius(age){return [3,8,14,18][Math.min(3,Math.floor(Math.max(0,age)/.06))]}
 function quakeContact(m,q,victim,position){
@@ -2768,6 +3871,7 @@ function resolveShots(m,previous){
       s.traveled=(s.traveled??0)+distance;
       return s.traveled<s.range;
     }
+    if(avFieldsHold(m,s))return true;
     if(s.kind==='bossShot')return stepBossShot(m,s,victim,other,previous);
     if(s.kind==='echoArea'){
       const age=m.t-s.born;if(age<.16)return true;
@@ -2922,7 +4026,7 @@ function stepDots(m,target){
   for(const [key,state] of target.dots??[]){
     if(!m.combat.present(target)||!m.combat.alive(state.source)){target.dots.delete(key);continue}
     if(m.t+1e-8<state.next)continue;
-    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:key!=='dot_sangramento',damage:state.damage});
+    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:!['dot_sangramento','tanjiro_brasas','inosuke_ferida','denji_ferida','akame_maldicao'].includes(key),damage:state.damage});
     state.lastTick=m.t;state.next+=state.period;
     if(--state.count===0||!m.combat.present(target))target.dots.delete(key);
   }
@@ -3000,7 +4104,12 @@ function stepDuel(m){
     const speed=s.dash.speed??110;
     const dist=Math.min(speed*DT,wallX,wallY);
     s.x+=dist*ux;s.y+=dist*uy;
-    if(dist<speed*DT||m.t-s.dash.born>=(s.dash.duration??.4))delete s.dash;
+    if(dist<speed*DT||m.t-s.dash.born>=(s.dash.duration??.4)){
+      if(s.dash.avulsos)s.avDashEnd=s.dash;
+      if(s.dash.overlord)s.ovDashEnd=s.dash;
+      if(s.dash.fate)s.fateDashEnd=s.dash;
+      delete s.dash;
+    }
   });
   secondStep(m,previous);waterStep(m,previous);
   charging.forEach((dash,i)=>{
@@ -3014,7 +4123,28 @@ function stepDuel(m){
     s.x=x+t*(s.x-x);s.y=y+t*(s.y-y);
     delete s.dash;
     const flash={kind:'rei',x:(s.x+ox+t*(o.x-ox))/2,y:(s.y+oy+t*(o.y-oy))/2,time:m.t,angle:dash.angle};
-    if(dash.art==='dio_investida')strikeSingularDash(m,active[i],enemy,dash,flash);
+    if(dash.avulsos){
+      delete s.avDashEnd;
+      avHit(m,dash.avulsos,enemy,{...dash.attack,dash:true},flash,dash.angle);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.overlord){
+      delete s.ovDashEnd;
+      ovHit(m,dash.overlord,enemy,{...dash.attack,dash:true},flash,dash.angle);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.fate){
+      delete s.fateDashEnd;
+      fateHit(m,active[i],enemy,dash.cfg,flash,dash.angle,{dash:true});
+      fateDashEnd(m,active[i],dash,s,false);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
+    if(dash.slayer)slayerHit(m,dash.slayer,enemy,{...dash.attack,dash:true},flash,dash.angle);
+    else if(dash.chainsaw)chainsawHit(m,dash.chainsaw,enemy,{...dash.attack,dash:true},flash,dash.angle);
+    else if(dash.art==='dio_investida')strikeSingularDash(m,active[i],enemy,dash,flash);
     else if(dash.art==='boss_arlong_dash')bossHit(m,active[i],enemy,{...dash.attack,dash:true},flash,dash.angle);
     else{
       const start=combat.log.length;
@@ -3028,6 +4158,23 @@ function stepDuel(m){
   for(const [i,dash] of charging.entries()){
     if(dash?.art==='dio_investida'&&!m.sides[i].dash&&!m.singularFx.some(e=>e.art==='dio_stand_muda'&&e.born===m.t))
       singularFx(m,'dio_stand_recuo',m.sides[i],.275,{angle:dash.angle,stand:true});
+  }
+  for(const [i,s] of m.sides.entries()){
+    if(!s.fateDashEnd)continue;
+    fateDashEnd(m,active[i],s.fateDashEnd,s,true);
+    delete s.fateDashEnd;
+  }
+  for(const side of m.sides){
+    const dash=side.ovDashEnd;
+    if(!dash)continue;
+    ovFx(m,'shalltear_dissipacao',side,16,dash.angle);
+    delete side.ovDashEnd;
+  }
+  for(const side of m.sides){
+    const dash=side.avDashEnd;
+    if(!dash)continue;
+    avFx(m,avKey(dash.avulsos.f)+'_dissipacao',side,14,dash.angle);
+    delete side.avDashEnd;
   }
   contact=contact||separateBalls(a,b);
   if(contact&&(m.t>=m.contact||active.some(f=>basicAcceleration(m,f)<1&&(f.contactReady??0)<=m.t))){
@@ -3054,13 +4201,26 @@ function stepDuel(m){
   }
   for(const f of active){
     if(!combat.present(f)||combat.blocked(f)||!mageShots[f.kind]||f.nextBasic>combat.time)continue;
-    const range=f.kind==='div_king'||f.kind==='m_byakuya'?36:f.kind==='m2_frieren'?40:thirdKits[f.kind]?38:110;
+    const range=AV_KITS[f.kind]?.basic?.range??OVERLORD_KITS[f.kind]?.basic?.range??FATE_KITS[f.kind]?.basic?.range??(f.kind==='slayer_kokushibo'?45:f.kind==='div_king'||f.kind==='m_byakuya'?36:f.kind==='m2_frieren'?40:thirdKits[f.kind]?38:110);
     if(range<110&&Math.hypot(a.x-b.x,a.y-b.y)>range)continue;
     f.nextBasic=combat.time+f.interval*basicAcceleration(m,f);
     if(spendLostAction(m,f))continue;
     f.actions++;
     markBasic(m,f,m.sides[1-f.side]);
-    fireBatch(m,f,mageShots[f.kind],{magic:true,skill:false,damage:f.magic*(f.kind==='div_king'?divineBalance.king.basic:1)},range,78);
+    if(AV_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      avLaunch(m,{f,carrier:f,cfg:AV_KITS[f.kind].basic},from,fateAngle(from,to),true);
+      continue;
+    }
+    if(OVERLORD_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      ovLaunch(m,f,f,OVERLORD_KITS[f.kind].basic,fateAngle(from,to),true);
+      continue;
+    }
+    if(FATE_KITS[f.kind]?.basic){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      fateLaunch(m,f,FATE_KITS[f.kind].basic,from,fateAngle(from,to),true);
+    }else fireBatch(m,f,mageShots[f.kind],{magic:true,skill:false,damage:f.magic*(f.kind==='div_king'?divineBalance.king.basic:1)},range,78);
   }
   for(const f of active){
     if(!combat.present(f))continue;
@@ -3075,6 +4235,12 @@ function stepDuel(m){
   stepSingular(m,previous);
   resolveShots(m,previous);
   stepBossMoves(m);
+  stepSlayerMoves(m);
+  stepChainsaw(m);
+  if(m.ovMoves?.length||m.overlordFx?.length)ovStep(m);
+  if(m.avMoves?.length||m.avFx?.length||m.avTraps?.length||m.avIceFields?.length||active.some(u=>u.avRewind||u.avBlackFlash))avStep(m);
+  if(m.fateMoves||m.fateTraps||m.fateFx)fateStep(m,previous);
+  stepMuzan(m);
   stepConstellations(m);
   for(const e of m.elasticReturns.splice(0))fireBatch(m,e.f,e.art??'luffy_chicote',e.attack,105,112,e);
   for(const {f,attack} of m.reflections.splice(0))fireBatch(m,f,'accelerator_reflexo',attack,110,110);
@@ -3270,10 +4436,51 @@ const WORLDS = [
     ],
     elite:{"name": "Rei do Mar Profundo", "level": 101, "base": [425, 33, 16, 16]},
     boss:{"name": "Boros", "level": 102, "base": [628, 38, 18, 18], "kind": "freeza-boss", "color": "Vermelho"},
-  }
+  },
+  {
+    name:"Castelo Infinito", universe:"Demon Slayer", art:"11-castelo-infinito",
+    areas:[
+      {"name": "Salões suspensos", "enemy": "Oni do labirinto", "color": "Roxo", "levels": [101, 103], "unlock": 100, "base": [153, 18, 10, 10], "description": "Enfrente oni do labirinto para avançar."},
+      {"name": "Escadarias sem fim", "enemy": "Oni espadachim", "color": "Vermelho", "levels": [104, 106], "unlock": 104, "base": [222, 24, 12, 12], "description": "Enfrente oni espadachim para avançar."},
+      {"name": "Câmara da Lua Superior", "enemy": "Oni ancestral", "color": "Preto", "levels": [107, 110], "unlock": 107, "base": [295, 29, 15, 15], "description": "Vença 115 encontros nesta área para liberar Muzan Kibutsuji."},
+    ],
+    elite:{"name": "Guardião da Lua Superior", "level": 109, "base": [429, 33, 16, 16], "color": "Roxo"},
+    boss:{"name": "Muzan Kibutsuji", "level": 112, "base": [638, 38, 18, 18], "kind": "world_muzan", "arenaKind": "world_muzan", "skill": "Costelas do Castelo", "color": "Roxo"},
+  },
+  {
+    name:"Inferno das Portas", universe:"Chainsaw Man", art:"12-inferno-das-portas",
+    areas:[
+      {"name": "Campo de portas", "enemy": "Demônio errante", "color": "Laranja", "levels": [111, 113], "unlock": 110, "base": [153, 18, 10, 10], "description": "Enfrente demônio errante para avançar."},
+      {"name": "Portas sem saída", "enemy": "Demônio perseguidor", "color": "Roxo", "levels": [114, 116], "unlock": 114, "base": [222, 24, 12, 12], "description": "Enfrente demônio perseguidor para avançar."},
+      {"name": "Planície sem sol", "enemy": "Sombra do Inferno", "color": "Preto", "levels": [117, 120], "unlock": 117, "base": [295, 29, 15, 15], "description": "Vença 125 encontros nesta área para liberar Demônio da Escuridão."},
+    ],
+    elite:{"name": "Sentinela das Portas", "level": 119, "base": [445, 35, 16, 16], "color": "Preto"},
+    boss:{"name": "Demônio da Escuridão", "level": 122, "base": [674, 40, 20, 20], "kind": "world_escuridao", "arenaKind": "world_escuridao", "skill": "Mãos da Escuridão", "color": "Preto"},
+  },
+  {
+    name:"Fuyuki", universe:"Fate/stay night", art:"13-fuyuki",
+    areas:[
+      {name:"Margens de Fuyuki",enemy:"Rin Tohsaka",color:"Vermelho",levels:[121,123],unlock:120,base:[153,18,10,10],description:"Enfrente Rin Tohsaka para avançar."},
+      {name:"Ponte Vermelha",enemy:"Lancer",color:"Azul",levels:[124,126],unlock:124,base:[222,24,12,12],description:"Enfrente Lancer para avançar."},
+      {name:"Distrito do Graal",enemy:"Rider",color:"Roxo",levels:[127,130],unlock:127,base:[295,29,15,15],description:"Vença 135 encontros para liberar Gilgamesh."}
+    ],
+    elite:{name:"Archer",level:129,base:[445,35,16,16],color:"Preto"},
+    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[710,42,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
+  },
+  {
+    name:"Anfiteatro de Nazarick", universe:"Overlord", art:"14-anfiteatro-de-nazarick",
+    areas:[
+      {name:"Entrada do Anfiteatro",enemy:"Aura Bella Fiora",color:"Verde",levels:[131,133],unlock:130,base:[172,20,11,11],description:"Enfrente Aura Bella Fiora para avançar."},
+      {name:"Galeria dos Guardiões",enemy:"Cocytus",color:"Azul",levels:[134,136],unlock:134,base:[246,27,13,13],description:"Enfrente Cocytus para avançar."},
+      {name:"Arena de Nazarick",enemy:"Shalltear Bloodfallen",color:"Vermelho",levels:[137,140],unlock:137,base:[321,32,16,16],description:"Vença 145 encontros para liberar Ainz."}
+    ],
+    elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
+    boss:{name:"Ainz Ooal Gown",level:142,base:[745,45,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
+  },
 ];
 const worldOf = state=>WORLDS[state.world??0];
-const levelCap = state=>10*(1+(state.unlocked??0));
+const MAX_LEVEL=WORLDS.length*10;
+const levelCap = state=>Math.min(MAX_LEVEL,10*(1+(state.unlocked??0)));
 const COLORS = {Verde:'#71dd9f',Laranja:'#ffab68',Amarelo:'#f5d66c',Azul:'#83baff',Branco:'#ecebff',Roxo:'#cc95ff',Rosa:'#f592bc',Preto:'#a8a2be',Vermelho:'#ff8290',Turquesa:'#70e1da',Dourado:'#ffe28a'};
 const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular'];
 // PV, ataque, magia, defesa, resistência e velocidade no nível 1, antes da função.
@@ -3294,6 +4501,30 @@ const roster = [
   ['dio-over-heaven','DIO Over Heaven',9,'Roxo','Combatente','singular_dio','Sobrescrita da Realidade',['Equipe',{attack:18,magic:12}],'ap-dio-over-heaven','JoJo'],
   ['goku-xeno-limite-rompido','Goku Xeno',9,'Vermelho','Mágico','singular_xeno','Kamehameha do Limite Rompido',['Equipe',{magic:20,speed:8}],'ap-goku-xeno-limite-rompido','Dragon Ball'],
   ['saitama-eco-do-futuro','Saitama · Eco do Futuro',9,'Dourado','Combatente','singular_saitama','Soco de Dois Tempos',['Equipe',{attack:20,hp:12}],'ap-saitama-eco-do-futuro','One Punch Man'],
+  ["ainz","Ainz Ooal Gown",8,"Preto","Mágico","ov_ainz","Fallen Down",["Overlord",{"magic":18}],"ap-ainz","Overlord"],
+  ["albedo","Albedo",7,"Branco","Guardião","ov_albedo","Guarda de Nazarick",["Overlord",{"defense":15}],"ap-albedo","Overlord"],
+  ["shalltear","Shalltear Bloodfallen",7,"Vermelho","Combatente","ov_shalltear","Spuit Lance",["Overlord",{"attack":15}],"ap-shalltear","Overlord"],
+  ["cocytus","Cocytus",6,"Azul","Combatente","ov_cocytus","God Slaying Emperor Blade",["Overlord",{"attack":12}],"ap-cocytus","Overlord"],
+  ["demiurge","Demiurge",5,"Laranja","Mágico","ov_demiurge","Hellfire Wall",["Overlord",{"magic":10}],"ap-demiurge","Overlord"],
+  ["aura","Aura Bella Fiora",4,"Verde","Suporte","ov_aura","Comando de Fen",["Overlord",{"speed":8}],"ap-aura","Overlord"],
+  ["saber","Saber · Artoria",7,"Branco","Guardião","fate_saber","Excalibur",["Fate/stay night",{"defense":15}],"ap-saber","Fate/stay night"],
+  ["archer","Archer · EMIYA",6,"Preto","Combatente","fate_archer","Projeção",["Fate/stay night",{"attack":12}],"ap-archer","Fate/stay night"],
+  ["rin","Rin Tohsaka",3,"Vermelho","Mágico","fate_rin","Campo de Gemas",["Fate/stay night",{"magic":8}],"ap-rin","Fate/stay night"],
+  ["lancer","Lancer · Cú Chulainn",4,"Azul","Combatente","fate_lancer","Gáe Bolg",["Fate/stay night",{"speed":8}],"ap-lancer","Fate/stay night"],
+  ["rider","Rider · Medusa",5,"Roxo","Suporte","fate_rider","Olhos Místicos e Bellerophon",["Fate/stay night",{"magic":10}],"ap-rider","Fate/stay night"],
+  ["gilgamesh","Gilgamesh",8,"Dourado","Mágico","fate_gilgamesh","Gate of Babylon",["Fate/stay night",{"magic":18}],"ap-gilgamesh","Fate/stay night"],
+  ["makima", "Makima", 8, "Roxo", "Mágico", "csm_makima", "Bang!", ["Chainsaw Man", {"magic": 18}], "ap-makima", "Chainsaw Man"],
+  ["aki", "Aki Hayakawa", 6, "Azul", "Combatente", "csm_aki", "Kon", ["Chainsaw Man", {"attack": 12}], "ap-aki", "Chainsaw Man"],
+  ["pistola", "Demônio Pistola", 7, "Preto", "Combatente", "csm_pistola", "Salva do Pânico", ["Chainsaw Man", {"attack": 16}], "ap-pistola", "Chainsaw Man"],
+  ["denji", "Denji · Chainsaw Man", 5, "Laranja", "Combatente", "csm_denji", "Corte da Motosserra", ["Chainsaw Man", {"attack": 10}], "ap-denji", "Chainsaw Man"],
+  ["power", "Power", 3, "Vermelho", "Combatente", "csm_power", "Martelo de Sangue", ["Chainsaw Man", {"attack": 8}], "ap-power", "Chainsaw Man"],
+  ["kobeni", "Kobeni Higashiyama", 1, "Rosa", "Combatente", "csm_kobeni", "Reflexo de Sobrevivência", ["Chainsaw Man", {"attack": 6}], "ap-kobeni", "Chainsaw Man"],
+  ["yoriichi", "Yoriichi Tsugikuni", 8, "Vermelho", "Combatente", "slayer_yoriichi", "Décima Terceira Forma", ["Demon Slayer", {"attack": 18}], "ap-yoriichi", "Demon Slayer"],
+  ["muzan", "Muzan Kibutsuji", 7, "Preto", "Guardião", "slayer_muzan", "Flagelos do Progenitor", ["Demon Slayer", {"hp": 16, "resistance": 10}], "ap-muzan", "Demon Slayer"],
+  ["kokushibo", "Kokushibo", 7, "Roxo", "Mágico", "slayer_kokushibo", "Luas da Noite Eterna", ["Demon Slayer", {"magic": 16}], "ap-kokushibo", "Demon Slayer"],
+  ["tanjiro", "Tanjiro Kamado", 5, "Turquesa", "Combatente", "slayer_tanjiro", "Dança do Deus do Fogo", ["Demon Slayer", {"attack": 10}], "ap-tanjiro", "Demon Slayer"],
+  ["zenitsu", "Zenitsu Agatsuma", 3, "Amarelo", "Combatente", "slayer_zenitsu", "Trovão e Relâmpago", ["Demon Slayer", {"attack": 8}], "ap-zenitsu", "Demon Slayer"],
+  ["inosuke", "Inosuke Hashibira", 2, "Azul", "Combatente", "slayer_inosuke", "Presas da Fera", ["Demon Slayer", {"attack": 7}], "ap-inosuke", "Demon Slayer"],
   ["hoova-shisui","Hoova · Shisui Uchiha",6,"Verde","Mágico","koto","Kotoamatsukami",["Verde",{magic:15,speed:8}],"ap-hoova-shisui","Naruto"],
   ["zawa-cheon","Zawa · Cheon Yeo Woon",7,"Roxo","Combatente","demonSword","Espada do Demônio Celestial",["Roxo",{attack:20,speed:8}],"ap-zawa-cheon","Nano Machine"],
   ["careca-kumagawa","Careca · Kumagawa Misogi",8,"Preto","Suporte","fiction","All Fiction",["Equipe",{magic:18,resistance:10}],"ap-careca-kumagawa","Medaka Box"],
@@ -3446,12 +4677,62 @@ const roster = [
   ["ultimate-madoka", "Madoka Kaname · Ultimate Madoka", 8, "Rosa", "Suporte", "ward", "Lei dos Ciclos", ["Suporte", {"hp": 8}], "ap-ultimate-madoka", "Madoka Magica"],
   ["eternal-sailor-moon", "Eternal Sailor Moon", 8, "Branco", "Suporte", "heal", "Luz da Lua Eterna", ["Suporte", {"hp": 8}], "ap-eternal-sailor-moon", "Sailor Moon"],
   ["anos-voldigoad", "Anos Voldigoad", 7, "Preto", "Mágico", "beam", "Destruição da Fonte", ["Mágico", {"magic": 8}], "ap-anos-voldigoad", "The Misfit of Demon King Academy"],
+  ["sung-jinwoo","Sung Jinwoo",8,"Roxo","Combatente","av_jinwoo","Erga-se · Exército das Sombras",["Solo Leveling",{"attack":18}],"ap-sung-jinwoo","Solo Leveling"],
+  ["itachi","Itachi Uchiha",7,"Vermelho","Mágico","av_itachi","Amaterasu",["Naruto",{"magic":15}],"ap-itachi","Naruto"],
+  ["lelouch","Lelouch",6,"Roxo","Suporte","av_lelouch","Geass · Obediência Absoluta",["Code Geass",{"resistance":12}],"ap-lelouch","Code Geass"],
+  ["kurumi","Kurumi Tokisaki",8,"Preto","Mágico","av_kurumi","Zafkiel · Ciclo Temporal",["Date A Live",{"magic":18}],"ap-kurumi","Date A Live"],
+  ["esdeath","Esdeath",8,"Azul","Mágico","av_esdeath","Mahapadma · Prisão de Gelo",["Akame ga Kill!",{"magic":18}],"ap-esdeath","Akame ga Kill!"],
+  ["akame","Akame",7,"Vermelho","Combatente","av_akame","Murasame · Corte da Maldição",["Akame ga Kill!",{"attack":15}],"ap-akame","Akame ga Kill!"],
+  ["itadori-modulo","Yuji Itadori · Módulo",8,"Vermelho","Combatente","av_yuji","Sangue Perfurante · Black Flash",["Jujutsu Kaisen",{"attack":18}],"ap-itadori-modulo","Jujutsu Kaisen"],
+  ["geralt","Geralt de Rívia",6,"Branco","Combatente","av_geralt","Igni",["The Witcher",{"attack":12}],"ap-geralt","The Witcher"],
+  ["baki","Baki Hanma",6,"Vermelho","Combatente","av_baki","Cockroach Dash",["Baki",{"attack":12}],"ap-baki","Baki"],
+  ["yujiro","Yujiro Hanma",7,"Preto","Combatente","av_yujiro","Costas Demoníacas · Golpe do Ogro",["Baki",{"attack":15}],"ap-yujiro","Baki"],
+  ["pickle","Pickle",6,"Verde","Guardião","av_pickle","Investida Primitiva",["Baki",{"defense":12}],"ap-pickle","Baki"],
+  ["alternatter-atem","Atem",7,"Dourado","Mágico","av_atem","Ataque básico",["Yu-Gi-Oh!",{"magic":15}],"ap-alternatter-atem","Yu-Gi-Oh!"],
+  ["demon-toriko","Toriko",7,"Laranja","Combatente","tribute_toriko","Ataque básico",["Toriko",{"attack":15}],"ap-demon-toriko","Toriko"],
+  ["sword-kim-dokja","Kim Dokja",8,"Preto","Suporte","tribute_kim","Cura de apoio",["Omniscient Reader",{"resistance":18}],"ap-sword-kim-dokja","Omniscient Reader"],
 ];
 const approvedArt = {
   'dio-over-heaven':'dio-over-heaven',
   'goku-xeno-limite-rompido':'goku-xeno-limite-rompido',
   'saitama-eco-do-futuro':'saitama-eco-do-futuro',
 "hoova-shisui":"hoova-shisui","zawa-cheon":"zawa-cheon","careca-kumagawa":"careca-kumagawa",
+  "sung-jinwoo":"sung-jinwoo",
+  "itachi":"itachi",
+  "lelouch":"lelouch",
+  "kurumi":"kurumi",
+  "esdeath":"esdeath",
+  "akame":"akame",
+  "itadori-modulo":"itadori-modulo",
+  "geralt":"geralt",
+  "baki":"baki",
+  "yujiro":"yujiro",
+  "pickle":"pickle",
+  "alternatter-atem":"alternatter-atem",
+  "demon-toriko":"demon-toriko",
+  "sword-kim-dokja":"sword-kim-dokja",
+  "ainz":"ainz",
+  "albedo":"albedo",
+  "shalltear":"shalltear",
+  "cocytus":"cocytus",
+  "demiurge":"demiurge",
+  "aura":"aura",
+  "saber":"saber",
+  "archer":"archer",
+  "rin":"rin",
+  "lancer":"lancer",
+  "rider":"rider",
+  "gilgamesh":"gilgamesh",
+  "makima":"makima",
+  "aki":"aki",
+  "pistola":"pistola",
+  "denji":"denji",
+  "power":"power",
+  "kobeni":"kobeni",
+  "yoriichi":"yoriichi", "muzan":"muzan", "kokushibo":"kokushibo",
+  "tanjiro":"tanjiro",
+  "zenitsu":"zenitsu",
+  "inosuke":"inosuke",
   "yamcha": "yamcha",
   "bulma": "bulma",
   "piccolo": "piccolo",
@@ -3620,6 +4901,44 @@ const SKILL_EFFECTS = {
   singular_xeno:'Arena: um feixe de 215% da Magia e dois fragmentos de 55%. No banco, abre duas fendas com feixes de 85% da Magia cada.',
   singular_saitama:'Arena: soco de 190% do Ataque com eco de 130%. No banco, arma uma zona de defesa e dispara uma contraonda de 155% do Ataque.',
 
+  av_jinwoo:"Igris parte da bola após 320 ms por 145% do Ataque. Beru surge no flanco 320 ms depois por 115%. Ambos fixam suas direções quando Igris parte. Se os dois acertarem, o segundo contato causa mais 65%. Recarga de 10 s. Banco · Beru protege o aliado após 200 ms com escudo de 115% da Defesa de Jinwoo por até 2,6 s. O primeiro bloqueio arma uma investida de 105% do Ataque que sai da bola aliada 180 ms depois. A direção é definida no disparo. Recarga de 12 s.",
+  av_itachi:"Marca um círculo fixo de raio 11 e inflama após 430 ms. Quem estiver dentro sofre 100% da Magia e 4 pulsos de 22% a cada 550 ms. Recarga de 10 s. Básico de 100% da Magia. Banco · Espelho de Yata cobre o aliado com 120% da Defesa de Itachi por até 2,4 s. Entra após 150 ms e recarrega em 13 s.",
+  av_lelouch:"Após 300 ms, o sigilo segue em linha reta. Se conectar, paralisa por 650 ms e o alvo recebe 18% a mais de dano por 2,7 s. Recarga de 11 s. Banco · Ordem de Zero entra após 180 ms e aumenta em 20% o dano do aliado por 3 s. Recarga de 12 s.",
+  av_kurumi:"Aleph acelera Kurumi em 38% por 2,65 s desde a ativação. Zayin parte após 380 ms, causa 135% da Magia e para o alvo por 620 ms no contato. Dois tiros fixos de 62% da Magia saem de pontos laterais marcados no contato. No fim do ciclo, Dalet retorna Kurumi à posição e velocidade salvas quando houver espaço, e recupera 65% dos PV líquidos perdidos no intervalo, até 22% dos PV máximos. Recarga de 11 s. Básico de 100% da Magia. Banco · Dalet registra os PV do aliado após 230 ms, acelera sua bola em 20% por 2,05 s e depois recupera 75% dos PV líquidos perdidos nessa janela, até 24% dos PV máximos. Recarga de 12 s.",
+  av_esdeath:"Após 520 ms, abre uma prisão de raio 17 no ponto marcado. O primeiro pulso causa 110% da Magia e congela o alvo pego por 820 ms. A prisão também segura os projéteis adversários que estiverem dentro por essa janela. O gelo estilhaça 1,10 s após abrir e causa mais 125% da Magia se o alvo ainda estiver no círculo. Recarga de 12 s. Básico de 100% da Magia. Banco · A armadilha arma após 240 ms no ponto marcado e dura até 2,6 s. O primeiro inimigo que entrar em raio 9 sofre 120% da Magia e perde 35% de velocidade por 1,6 s. Recarga de 11 s.",
+  av_akame:"Após 230 ms, Akame investe em linha reta. O contato causa 150% do Ataque e uma maldição de 3 pulsos de 15% a cada 500 ms. Recarga de 8 s. Banco · O corte sai da bola aliada após 200 ms e causa 90% do Ataque e 2 pulsos de 10% no contato. Recarga de 11 s.",
+  av_yuji:"Após 350 ms, lança Sangue Perfurante em linha reta por 180% do Ataque. No contato abre uma janela de 1,10 s: se Yuji chegar a 18 unidades da bola atingida, prepara por 140 ms um Black Flash de 135% do Ataque, que só acerta no contato da investida. Recarga de 9 s. Banco · Desmantelar marca uma área fixa de raio 10. O primeiro corte resolve após 300 ms por 110% do Ataque e o segundo 280 ms depois por 90%, com teste de acerto a cada pulso. Recarga de 11 s.",
+  av_geralt:"Após 300 ms, lança um leque de 44° e raio 26 da posição atual. Quem estiver dentro recebe 155% da Magia e 3 pulsos de 15% a cada 550 ms. Recarga de 8 s. Banco · Quen protege o aliado com 145% da Defesa de Geralt por até 2,5 s. Entra após 150 ms e recarrega em 12 s.",
+  av_baki:"Após 130 ms, Baki parte em linha reta e causa 150% do Ataque no contato. Ganha 20% de velocidade por 1 s a partir da saída. Recarga de 7 s. Banco · Eco da investida parte da bola aliada após 190 ms por 85% do Ataque no contato. Recarga de 10 s.",
+  av_yujiro:"Após 310 ms, dispara uma onda de 175% do Ataque em linha reta. No acerto, ignora 35% da Defesa. Recarga de 9 s. Banco · Intimidação pulsa no aliado após 250 ms e atordoa por 350 ms em raio 12. Recarga de 11 s.",
+  av_pickle:"Após 270 ms, investe em linha reta por 165% do Ataque e atordoa 450 ms ao contato. Ganha proteção de 70% da Defesa por 1,2 s na saída. Recarga de 8 s. Banco · Protege o aliado com 135% da Defesa de Pickle por até 2 s. O primeiro bloqueio dispara, após 200 ms, um tremor de 75% do Ataque em raio 11 a partir da posição atual do aliado. Entra após 150 ms e recarrega em 12 s.",
+  av_atem:"Projétil básico de 100% da Magia.",
+  tribute_toriko:"Ataque físico básico.",
+  tribute_kim:"Usa a cura padrão de Suporte quando está na reserva.",
+  ov_ainz:"230% da Magia em área fixa após 780 ms. Recarga de 12 s. Banco · Grasp Heart, 100% da Magia em área e 280 ms de atordoamento. Recarga de 13 s. Básico de 100% da Magia.",
+  ov_albedo:"Escudo de 150% da Defesa por 2,4 s. O primeiro bloqueio dispara um revide de 115% do Ataque. Recarga de 9 s. Banco · escudo no aliado de 120% da Defesa de Albedo por 2,1 s. Recarga de 12 s.",
+  ov_shalltear:"Investida de 165% do Ataque que recupera 35% do dano aos PV. Recarga de 8 s. Banco · lança de 92% do Ataque que cura o aliado em 25% do dano aos PV. Recarga de 12 s.",
+  ov_cocytus:"Corte de 155% do Ataque com 30% de lentidão por 1,4 s na Arena. Recarga de 8 s. Banco · Frost Aura, 75% da Magia em um pulso e a mesma lentidão. Recarga de 11 s.",
+  ov_demiurge:"Faixa de chamas negras de 118% da Magia e mais 3 pulsos de 14%. Recarga de 9 s. Banco · Hell Flame, 85% da Magia e 2 pulsos de 10%. Recarga de 12 s. Básico de 100% da Magia.",
+  ov_aura:"Fen investe e causa 140% do Ataque ao contato. Recarga de 8 s. Banco · Fen parte do aliado, causa 90% do Ataque e acelera o aliado em 15% por 900 ms na Arena. Recarga de 11 s.",
+  fate_saber:"220% do Ataque após 520 ms. Recarga 10 s. Banco · Avalon, escudo de 120% da Defesa por 2,6 s. Recarga 13 s.",
+  fate_archer:"Dois cortes de 64% do Ataque de perto ou Caladbolg de 148% de longe. Recarga 8 s. Banco · Rho Aias reduz 65% do próximo projétil em até 2,4 s. Recarga 11 s.",
+  fate_rin:"Duas gemas de 80% da Magia cada. Recarga 8 s. Banco · Rubi de Apoio de 95% da Magia. Recarga 11 s.",
+  fate_lancer:"Investida de 155% do Ataque. Depois, +25% de velocidade por 1,4 s. Recarga 7 s. Banco · Lança Carmesim de 95% do Ataque. Recarga 10 s.",
+  fate_rider:"Olhos de 80% da Magia com lentidão de 35% e investida de 115% do Ataque. Recarga 10 s. Banco · Olhos de 65% da Magia com lentidão de 25%. Recarga 12 s.",
+  fate_gilgamesh:"Quatro lâminas de 62% da Magia. Recarga 10 s. Banco · Dois portais com lâmina de 70% da Magia cada. Recarga 13 s.",
+  csm_makima:'Bang causa 135% da Magia no contato e mais 55% na ruptura após 650 ms. Recarga 9 s. Banco: selo de 75% da Magia após 420 ms, reduz a velocidade em 22% por 1,25 s. Recarga 13 s.',
+  csm_aki:'Kon morde o ponto marcado após 450 ms, causa 155% do Ataque e atordoa por 280 ms. Recarga 8 s. Banco: reduz em 55% o próximo dano direto recebido pelo aliado em até 2 s. Recarga 12 s.',
+  csm_pistola:'Cinco pulsos de 48% do Ataque. Recarga 9 s. Banco: três pulsos de 40% do Ataque. Recarga 12 s.',
+  csm_denji:'Investida de 145% do Ataque, cura de 25% do dano aos PV e três pulsos de sangramento de 10% do Ataque. Recarga 8 s. Banco: arco de 90% do Ataque. Recarga 12 s.',
+  csm_power:'Martelo de sangue na área marcada por 140% do Ataque. Recarga 7 s. Banco: lança de 85% do Ataque. Recarga 11 s.',
+  csm_kobeni:'Prepara uma esquiva e investe, causando 115% do Ataque no contato. Recarga 7 s. Banco: corte de 70% do Ataque. Recarga 10 s.',
+  slayer_yoriichi:'Três cortes de 110%, 78% e 78% do Ataque. Cada um ignora 30% da Defesa. Recarga de 8 s. Na reserva da Arena, Corte da Alvorada sai da bola aliada e causa 125% do Ataque com 35% de perfuração. Recarga de 12 s.',
+  slayer_muzan:'Dois flagelos de 92% do Ataque. Cada acerto restaura 35% do dano efetivamente causado aos PV. Recarga de 8 s. Na reserva da Arena, Transfusão cura o aliado em 100% da Magia e lança um flagelo de 95% do Ataque. Recarga de 12 s.',
+  slayer_kokushibo:'Básico mágico de 100% da Magia. Especial com três luas de 70% da Magia. No primeiro acerto do mesmo alvo, aplica 3 pulsos lunares de 12% da Magia a cada 0,55 s. Recarga de 9 s. Na reserva da Arena, lança duas luas de 65%. Recarga de 12 s.',
+  slayer_tanjiro:'Corte de 155% do Ataque. No contato, aplica 4 pulsos de brasas de 12% do Ataque a cada 0,5 s. Recarga de 9 s. Na reserva da Arena, Arco das Brasas sai da bola aliada, causa 82% + 3 pulsos de 8% e recarrega em 13 s.',
+  slayer_zenitsu:'Investida em linha reta de 145% do Ataque. No acerto, atordoa por 0,32 s. Recarga de 7 s. Na reserva da Arena, Rastro do Trovão sai da bola aliada, causa 90% do Ataque e recarrega em 11 s.',
+  slayer_inosuke:'Dois cortes de 71% do Ataque. Se acertarem a mesma bola, aplicam 3 pulsos de sangramento de 10% do Ataque a cada 0,55 s. Recarga de 7 s. Na reserva da Arena, Corte em X sai da bola aliada, tem dois cortes de 40% e recarrega em 10 s.',
   koto:'Genjutsu de 150% da Magia. A próxima habilidade do alvo causa 35% menos dano. Na Arena, causa 175% da Magia e marca por 4 s, reduzindo o próximo golpe em 40%. Recarga de 8 s.',
   demonSword:'Três cortes de 65% do Ataque. O terceiro ignora metade da Defesa. Na Arena, dispara duas lâminas de 70%. Se alguma acertar, lança um corte de 100% que ignora metade da Defesa. Recarga de 7 s.',
   fiction:'Na campanha, apaga um golpe fatal contra si uma vez por batalha. Na Arena, lança um parafuso de 130% da Magia e protege o aliado ativo por 4 s. Apaga até 180% da Magia em dano do próximo golpe. Recarga de 10 s.',
@@ -3654,7 +4973,10 @@ const SKILL_EFFECTS = {
 };
 SKILL_EFFECTS.ward=SKILL_EFFECTS.piccolo;
 SKILL_EFFECTS.rush=SKILL_EFFECTS.yamcha;
+const expansionRecruits=new Set(["ainz","albedo","shalltear","cocytus","demiurge","aura","saber","archer","rin","lancer","rider","gilgamesh","makima", "aki", "pistola", "denji", "power", "kobeni", "tanjiro", "zenitsu", "inosuke", "yoriichi", "muzan", "kokushibo"]);
+const expansionUniverses=new Set(WORLDS.slice(10).map(world=>world.universe));
 const recruitPools = TIERS.map((_,i)=>Object.values(CHARACTERS).filter(c=>c.tier===i+1));
+const oldRecruitPools=recruitPools.map(pool=>pool.filter(c=>!expansionRecruits.has(c.id)));
 const chanceByTier = [.57,.27,.11197,.038,.008,.00165,.00032,.00005,.00001];
 const passives={
   'Haki do Rei':'Ao iniciar a luta, trava as ações inimigas por 1,5 s e aumenta o dano sofrido por eles em +15%. Uma ativação por equipe.',
@@ -3708,14 +5030,14 @@ const UPGRADES = {
 const xpFor = level => 26 + level*12 + Math.round(1.25*level**2 + .070*level**3);
 const scale = level => 1 + .1*(level-1) + .001*(level-1)**2;
 const thresholds=[0,0];
-for(let level=1;level<100;level++)thresholds.push(thresholds[level]+xpFor(level));
+for(let level=1;level<MAX_LEVEL;level++)thresholds.push(thresholds[level]+xpFor(level));
 const xpTo=level=>thresholds[level];
 function levelAt(xp){
-  let low=1,high=100;
+  let low=1,high=MAX_LEVEL;
   while(low<high){const mid=Math.ceil((low+high)/2);if(xp>=thresholds[mid])low=mid;else high=mid-1;}
   return low;
 }
-function xpProgress(xp,cap=100){
+function xpProgress(xp,cap=MAX_LEVEL){
   const level=levelAt(xp);
   return {level,current:xp-xpTo(level),required:level<cap?xpFor(level):0};
 }
@@ -3941,7 +5263,7 @@ function fighter(unit, coords=[55,50], leader=null, tactical=false, mastery=null
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -4011,13 +5333,16 @@ function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES
   const weights=recruitWeights(rates.rare);
   for(const weight of weights){if(p<weight)break;p-=weight;tier++;}
   tier=Math.min(tier,TIERS.length);
-  const pool=recruitPools[tier-1];
+  const eligible=recruitPools[tier-1];
+  const expansion=expansionUniverses.has(universe);
+  const pool=expansion?eligible.filter(c=>c.universe===universe||!expansionRecruits.has(c.id)):oldRecruitPools[tier-1];
   const local=pool.filter(c=>c.universe===universe);
-  // One ticket per character globally, plus a second ticket for each local character.
-  const total=pool.length+local.length;
+  // Níveis de raridade conservam as chances existentes. Só o sorteio dentro da raridade muda por região.
+  const extraTickets=expansion?19:1;
+  const total=pool.length+extraTickets*local.length;
   const ticket=Math.floor(random()*total);
-  const card=ticket<pool.length?pool[ticket]:local[ticket-pool.length];
-  const cardChance=(card.universe===universe?2:1)/total;
+  const card=ticket<pool.length?pool[ticket]:local[(ticket-pool.length)%local.length];
+  const cardChance=(card.universe===universe?1+extraTickets:1)/total;
   const baseShiny=tier>=7?.10:.05;
   const shinyP=Math.min(.25,baseShiny*(1+shinyBoost));
   const shiny=random()<shinyP;
@@ -4037,7 +5362,7 @@ function firstReady(state){
   return Math.min(...state.team.map(uid=>readyAt(state,uid)));
 }
 
-// Progressão por mundo (1 a 10): escala para valorizar raridades, upgrades e formação ao longo de 1–3 dias.
+// Bônus de progressão da campanha por mundo.
 const enemyBonuses = [
   {hp:0,    damage:0,    bossHp:0,    bossDamage:0},    // M1 Namek
   {hp:.18,  damage:.12,  bossHp:.26,  bossDamage:.16},  // M2 Arlong Park
@@ -4049,6 +5374,7 @@ const enemyBonuses = [
   {hp:2.65, damage:1.42, bossHp:4.10, bossDamage:1.98}, // M8 JoJo
   {hp:3.30, damage:1.70, bossHp:5.10, bossDamage:2.35}, // M9 Hunter × Hunter
   {hp:4.00, damage:2.00, bossHp:6.20, bossDamage:2.75}, // M10 One Punch Man
+  {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
 function makeBattle(state,start,boss=false,towerFloor=0){
@@ -4070,7 +5396,7 @@ function makeBattle(state,start,boss=false,towerFloor=0){
   const damageBonus=boss?bonus.bossDamage:elite?(bonus.damage+bonus.bossDamage)/2:bonus.damage;
   const [rawHp,rawPower,def,res]=(special?.base??area.base).map(x=>Math.round(x*grow));
   const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
-  const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?'Ofensiva de '+special.name:null,kind:boss?world.boss.kind:null,x:60,y:50};
+  const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
   const enemy = candidate ? {...baseEnemy,name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
   const damageBoost=boss?1.30:elite?1.45:1.55;
@@ -4163,8 +5489,15 @@ function saleMatches(saved,unit,collection){
   return true;
 }
 
+function battleRewards(battle){
+  const won=battle.result.winner===0&&battle.result.reason==='eliminação';
+  const xp=won?Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0))):0;
+  const gold=won?(battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))))):0;
+  return {won,gold,xp};
+}
+
 function settle(state,battle){
-  const entry={won:battle.result.winner===0&&battle.result.reason==='eliminação',gold:0,xp:0,reserveXp:0,teamXp:0,recruit:null,boss:battle.boss,label:battle.enemy.name,end:battle.end};
+  const entry={...battleRewards(battle),reserveXp:0,teamXp:0,recruit:null,boss:battle.boss,label:battle.enemy.name,end:battle.end};
   const fallen=battle.result.events.filter(e=>e.type==='cai'&&e.actor.startsWith('0:'));
   if(fallen.length){
     state.recovery??={};
@@ -4178,8 +5511,6 @@ function settle(state,battle){
   if(entry.won){
     state.wins++;state.streak=0;
     if(battle.area===2&&!battle.boss) state.finalWins++;
-    entry.xp=Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0)));
-    entry.gold=battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))));
     if(battle.towerFloor && battle.towerFloor===(state.towerCleared??0)+1){
       state.towerCleared=battle.towerFloor;
       state.traitItems=(state.traitItems??0)+towerPrize(battle.towerFloor);
@@ -4222,6 +5553,14 @@ function settle(state,battle){
   return entry;
 }
 
+function unlockExpansion(state){
+  for(let world=state.unlocked;world>=9&&world<WORLDS.length-1;world++){
+    const completed=state.world===world?state.completed:state.journey?.[world]?.completed;
+    if(!completed)break;
+    state.unlocked=world+1;
+  }
+}
+
 function advance(state,now,budget=null,encounterLimit=Infinity){
   if(typeof budget==='number'){encounterLimit=budget;budget=null;}
   if(state.autoSell)state.autoSell=saleSettings(state.autoSell);
@@ -4231,6 +5570,7 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
     if(!state.running&&!state.pending)state.nextAt=now;
     state.running=true;
   }
+  unlockExpansion(state);
   const previous=state.clock;
   if(now<previous) return [];
   const cap=Math.min(now,previous+12*HOUR);
@@ -4381,7 +5721,7 @@ function towerAffix(floor){
 }
 function raidToday(now){
   const {day,nextAt}=dailyCycle(now);
-  const index=Math.floor(Date.parse(day+'T00:00:00Z')/86400000)%WORLDS.length;
+  const index=Math.floor(Date.parse(day+'T00:00:00Z')/86400000)%10;
   return {day,nextAt,index,boss:WORLDS[index].boss};
 }
 function weeklyTowerToday(now){
@@ -4393,7 +5733,7 @@ const TRANSCENDENT_IDS=Object.values(CHARACTERS).filter(c=>c.tier===8).map(c=>c.
 function ballBoss(index,level,factor,raid){
   const b=WORLDS[index].boss,g=scale(level)*factor;
   const [hp,attack,defense,resistance]=b.base.map(v=>Math.round(v*g));
-  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
+  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:b.arenaKind==='ov_ainz'?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
     sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,attack,magic:attack,defense,resistance,x:60,y:50};
 }
 function transcendentBoss(slotIndex,level,factor){
@@ -4500,7 +5840,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:6,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:7,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 function challenge(state,now){
@@ -4555,7 +5895,7 @@ function unitPower(unit, leader=null){
   return STAT_KEYS.reduce((sum,key)=>sum+stats[key],0);
 }
 function formationPower(unit,leader=null,atMaxLevel=true){
-  const f=fighter(atMaxLevel?{...unit,xp:xpTo(100)}:unit,undefined,leader);
+  const f=fighter(atMaxLevel?{...unit,xp:xpTo(MAX_LEVEL)}:unit,undefined,leader);
   const health=f.hp/5;
   const protection=(f.defense+f.resistance)/2;
   const offense=(f.magicBasic?f.magic:f.attack)*f.speed/100;
@@ -4567,7 +5907,7 @@ function formationPower(unit,leader=null,atMaxLevel=true){
   }
 }
 function projectedPower(unit,leader=null){
-  return unitPower({...unit,xp:xpTo(100)},leader);
+  return unitPower({...unit,xp:xpTo(MAX_LEVEL)},leader);
 }
 function leaderApplies(leader, member){
   return leaderBuff(leader,member).some(Boolean);
@@ -4983,6 +6323,7 @@ function applyGameAction(state,action,now){
     case 'autoRoutes':
       state.autoRoutes=action.enabled===true;return true;
     case 'world':
+      unlockExpansion(state);
       if(!Number.isInteger(action.index)||action.index<0||action.index>state.unlocked)return false;
       state.autoRoutes=false;
       if(state.pending)state.destination=action.index;else travel(state,action.index);
@@ -5020,13 +6361,13 @@ function applyGameAction(state,action,now){
 return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
 })();
 const {advance,advanceWithPresence,applyGameAction,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims} =game;
-const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
+const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,canEquipBackground,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
 
 class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-63';
+const BUILD='nexus-namek-68';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -5331,7 +6672,9 @@ async function profile(db,id){
   const row=await db.prepare('SELECT id,name,code,game,appearance,play_ms,rare_units FROM nexus_players WHERE id=?').bind(id).first();
   if(!row)reject(404,'Jogador não encontrado.');
   const state=JSON.parse(row.game);
-  return {...publicPlayer(row),appearance:JSON.parse(row.appearance),playMs:row.play_ms,encounters:state.wins+state.losses,towerCleared:state.towerCleared??0,
+  const appearance=JSON.parse(row.appearance);
+  if(!canEquipBackground(appearance.background,row.code))appearance.background=DEFAULT_PROFILE.background;
+  return {...publicPlayer(row),appearance,playMs:row.play_ms,encounters:state.wins+state.losses,towerCleared:state.towerCleared??0,
     leaderId:state.collection.find(u=>u.uid===state.leader)?.id,team:state.team.map(uid=>summarize(state.collection.find(u=>u.uid===uid))),
     showcase:JSON.parse(row.rare_units).slice(0,5)};
 }
@@ -5417,7 +6760,7 @@ async function rankedMatch(db,id,{day,attempt}){
     reject(409,'Sem adversários disponíveis. Cada jogador pode ser sorteado uma vez por ciclo.');
   }
   const other=rival._team;
-  const run={physics:6,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
+  const run={physics:7,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
   const match=duelEngine.finishDuel(duelEngine.createDuel(run.left,run.right,run.limit));
   run.result=match.result;
   run.launchSeed=match.launchSeed;
