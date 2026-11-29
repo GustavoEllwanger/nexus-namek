@@ -1,12 +1,14 @@
 import {createServer} from 'node:http';
 import {createReadStream} from 'node:fs';
 import {readFile,stat} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {dirname,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import worker from '../public/_worker.js';
 import {openDatabase} from './sqlite.js';
+import {clientKey,createRateLimiter} from './rate-limit.js';
 
 const source=dirname(fileURLToPath(import.meta.url));
 const publicDir=resolve(source,'../public');
@@ -41,6 +43,12 @@ const types={
   '.webp':'image/webp',
 };
 const bodyLimit=100*1024;
+// Limites da API por segundo, com rajada. Um navegador normal fica bem abaixo deles; um script no
+// console mandava mais de mil requisições por segundo, e cada uma regravava a campanha inteira.
+const limitNumber=(name,fallback)=>{const value=Number(process.env[name]);return Number.isFinite(value)&&value>0?value:fallback;};
+const tokenLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_ACCOUNT',10),burst:limitNumber('ALCA_RATE_ACCOUNT_BURST',30)});
+const ipLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_IP',30),burst:limitNumber('ALCA_RATE_IP_BURST',120)});
+setInterval(()=>{tokenLimiter.sweep();ipLimiter.sweep();},60000).unref();
 
 function respond(res,status,message){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -53,10 +61,20 @@ async function api(req,res,url){
   const socketIP=req.socket.remoteAddress;
   const proxyIP=req.headers['x-alca-client-ip'];
   const loopback=socketIP==='127.0.0.1'||socketIP==='::1'||socketIP==='::ffff:127.0.0.1';
-  if(process.env.ALCA_TRUST_PROXY==='1'&&loopback&&typeof proxyIP==='string'&&isIP(proxyIP)){
-    headers.set('CF-Connecting-IP',proxyIP);
-  }else{
-    headers.set('CF-Connecting-IP',socketIP||'local');
+  const clientIP=process.env.ALCA_TRUST_PROXY==='1'&&loopback&&typeof proxyIP==='string'&&isIP(proxyIP)?proxyIP:socketIP||'local';
+  headers.set('CF-Connecting-IP',clientIP);
+  if(url.pathname!=='/api/health'){
+    const authorization=req.headers.authorization;
+    const ipWait=ipLimiter.take(clientKey(clientIP));
+    const accountWait=ipWait||typeof authorization!=='string'?0:
+      tokenLimiter.take(createHash('sha256').update(authorization).digest('base64'));
+    const wait=ipWait||accountWait;
+    if(wait){
+      req.resume();
+      res.writeHead(429,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Retry-After':String(wait)});
+      res.end(JSON.stringify({error:'Muitas requisições em pouco tempo. Aguarde alguns segundos.',code:'RATE_LIMITED'}));
+      return;
+    }
   }
   headers.delete('x-alca-client-ip');
   headers.delete('cf-ray');
