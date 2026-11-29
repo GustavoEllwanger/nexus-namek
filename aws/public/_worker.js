@@ -6689,7 +6689,8 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
   if(partial){
     const awayLimit=(state.awayWindow?.start??state.clock)+12*3600000;
     return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock),
-      ...(deadline===null?{}:{retryIn:0})};
+      // Pausa curta entre lotes: mantém a recuperação abaixo de 10 requisições por segundo por conta.
+      ...(deadline===null?{}:{retryIn:100})};
   }
   delete state.seed;
   return {state,changed,finished,now,player:publicPlayer(row),entries:entries.slice(-25),

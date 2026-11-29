@@ -138,7 +138,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
         if(message)message.textContent=processed
           ?'Recuperando progresso offline… '+(percent?percent+'% · ':'')+number.format(processed)+' encontros processados.'
           :'Recuperando progresso offline…';
-        // O servidor Node responde retryIn:0; no Cloudflare mantém a pausa entre lotes.
+        // O servidor Node indica a pausa (retryIn); no Cloudflare mantém a pausa antiga entre lotes.
         const pause=Number.isFinite(data.retryIn)?data.retryIn:150+Math.random()*200;
         if(pause>0)await new Promise(resolve=>setTimeout(resolve,pause));
       }

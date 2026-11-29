@@ -50,7 +50,7 @@ function rewind(database,id,ms){
   db.close();
 }
 
-test('o servidor Node recupera 12 h offline em poucas requisições, sem pausa no cliente',async()=>{
+test('o servidor Node recupera 12 h offline em poucas requisições, com pausa curta',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'alca-recuperacao-'));
   const database=join(dir,'alca.sqlite');
   const port=await freePort(),origin='http://127.0.0.1:'+port;
@@ -70,7 +70,7 @@ test('o servidor Node recupera 12 h offline em poucas requisições, sem pausa n
       const data=await post('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
       assert.equal(data.error,undefined);
       if(!data.catchingUp){encounters+=data.offline.total;break;}
-      assert.equal(data.retryIn,0,'o servidor Node dispensa a pausa entre lotes');
+      assert.equal(data.retryIn,100,'o servidor Node pede só uma pausa curta entre lotes');
       assert.ok(data.remaining<previous,'o tempo restante diminui a cada lote');
       previous=data.remaining;
       encounters+=data.processed;
