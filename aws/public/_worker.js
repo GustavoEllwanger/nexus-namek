@@ -182,6 +182,56 @@ const AV_KITS={
 };
 AV_KITS.av_atem={basic:{shot:'atem_carta',ratio:1,magic:true,range:50,speed:105,radius:1.1}};
 
+const singulars={
+ oh_jotaro:{name:'Jotaro Over Heaven',color:'Dourado',role:'Combatente',main:'Veredito do Tempo · Barragem Muda',bench:'Punho de Intervenção',cd:[10,8],description:'O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.'},
+ oh_mori:{name:'Jin Mori Nirvana',color:'Turquesa',role:'Combatente',main:'Três Passos do Nirvana',bench:'Extensão do Yeoui',cd:[9,8],description:'Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.'},
+ oh_aizen:{name:'Aizen Transcendente',color:'Roxo',role:'Mágico',main:'Prisão do Hōgyoku',bench:'Miragem Residual',cd:[12,9],description:'Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.'}
+};
+const TOKYO_KITS = {
+  tg_touka: {
+    name:'Touka Kirishima', role:'Mágico', color:'Azul', tier:3,
+    main:'Ukaku · Leque de Cristais', bench:'Fragmento de Cobertura', cd:[6,9], stats:[2200,460,525,210,250,110],
+    field:'Dispara cinco cristais em leque na direção atual do inimigo. Cada cristal causa 36% da Magia, com até três acertos por leque (108% no total). Básico: um cristal de 60% da Magia.',
+    support:'Um cristal mais rápido, de 80% da Magia. Pode errar.',
+    palette:['#fa4cae','#fff1fb','#5c1b64']
+  },
+  tg_rize: {
+    name:'Rize Kamishiro', role:'Suporte', color:'Roxo', tier:4,
+    main:'Rinkaku · Cerco Carmesim', bench:'Estaca de Contenção', cd:[8,11], stats:[2450,495,550,235,255,102],
+    field:'O círculo acompanha o alvo nos primeiros 0,27 s e então fica fixo. Após mais 0,38 s, os tentáculos causam 115% da Magia e imobilizam por 0,75 s quem estiver na área.',
+    support:'Círculo menor. Fixa após 0,18 s e fecha 0,30 s depois. Causa 65% da Magia e imobiliza por 0,5 s.',
+    palette:['#e25289','#ffc6db','#55112d']
+  },
+  tg_juuzou: {
+    name:'Juuzou Suzuya', role:'Combatente', color:'Amarelo', tier:5,
+    main:'13’s Jason · Ceifa em Investida', bench:'Scorpion · Faca de Apoio', cd:[7,10], stats:[2500,575,480,225,220,120],
+    field:'Mira no início da carga e investe em linha reta. A primeira colisão causa 150% do Ataque e abre um ferimento: três pulsos de 12% do Ataque, a cada 0,55 s.',
+    support:'Arremessa uma faca de 65% do Ataque. Se acertar, aplica dois pulsos de ferimento de 10%, a cada 0,55 s.',
+    palette:['#c47aff','#f9e8ff','#481d7d']
+  },
+  tg_kaneki: {
+    name:'Ken Kaneki', role:'Combatente', color:'Vermelho', tier:6,
+    main:'Rinkaku · Presas e Regeneração', bench:'Rebote do Rinkaku', cd:[8,11], stats:[2800,625,520,260,245,108],
+    field:'Dispara dois rasantes de tentáculos em sequência, cada um com mira própria. Cada rasante que acertar causa 80% do Ataque e recupera 5% dos PV máximos de Kaneki.',
+    support:'Um rasante de 75% do Ataque. Se acertar, recupera 5% dos PV máximos do aliado ativo.',
+    palette:['#ff3e5e','#ffd5cb','#64061f']
+  },
+  tg_arima: {
+    name:'Kishou Arima', role:'Combatente', color:'Branco', tier:7,
+    main:'IXA · Estocada / Narukami', bench:'Narukami · Descarga de Apoio', cd:[9,12], stats:[2800,670,620,285,280,112],
+    field:'IXA estoca à curta distância e causa 105% do Ataque. Depois, Narukami ocupa uma faixa fixa por 0,19 s e acerta uma vez. Causa 110% da Magia, ou 140% se IXA acertou, e atordoa por 0,45 s.',
+    support:'Narukami causa 70% da Magia e atordoa por 0,45 s.',
+    palette:['#ffe873','#ffffe1','#98732c']
+  },
+  tg_eto: {
+    name:'Eto Yoshimura', role:'Guardião', color:'Preto', tier:8,
+    main:'Coruja de Um Olho · Ruptura Kakuja', bench:'Carapaça da Coruja', cd:[10,13], stats:[3250,695,610,330,300,97],
+    field:'Ergue um escudo de 22% dos próprios PV máximos e depois golpeia um setor à frente. O corte causa 145% do Ataque e aplica quatro pulsos de 10% do Ataque, a cada 0,60 s.',
+    support:'Ergue no aliado um escudo de 16% dos PV máximos de Eto. Em ambas as posições, prevalece o maior escudo.',
+    palette:['#f44b56','#fff1e8','#6d112e']
+  }
+};
+
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
@@ -459,6 +509,7 @@ class Combate {
     if (!this.alive(actor) || !this.present(target)) return false;
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
+    if(TOKYO_KITS[type]||singulars[type])return this.castMundo15(actor,target,type,role);
     if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
@@ -811,6 +862,80 @@ class Combate {
     }
   }
 
+  castMundo15(actor,target,type,role){
+    const kit=TOKYO_KITS[type]??singulars[type];
+    const bench=role==='reserva',carrier=bench?this.active(actor.side):actor;
+    if(!carrier||actor.skillReady>this.time)return false;
+    actor.skillReady=this.time+kit.cd[Number(bench)]*1000;
+    const sequence={hits:0,ixa:false};
+    const attack=(ratio,wait,options={})=>this.queueAvulsos({
+      actor,carrier,target,mundo15:{...options,ratio,sequence}
+    },wait);
+    switch(type){
+      case 'tg_touka':
+        if(bench)attack(.80,.32,{magic:true});
+        else for(let i=0;i<3;i++)attack(.36,.32+i*.1,{magic:true});
+        break;
+      case 'tg_rize':
+        attack(bench?.65:1.15,bench?.48:.65,{magic:true,area:true,stun:bench?500:750});
+        break;
+      case 'tg_juuzou':
+        attack(bench?.65:1.5,.30,{dot:['tg_suture',bench?.10:.12,.55,bench?2:3]});
+        break;
+      case 'tg_kaneki':
+        attack(bench?.75:.8,.28,{heal:.05});
+        if(!bench)attack(.8,.56,{heal:.05});
+        break;
+      case 'tg_arima':
+        if(!bench)attack(1.05,.3,{ixa:true});
+        attack(bench?.70:1.10,bench?.46:.76,{magic:true,area:true,stun:450,ixaBonus:!bench});
+        break;
+      case 'tg_eto': {
+        carrier.shield=Math.max(carrier.shield,actor.maxHp*(bench?.16:.22));
+        if(!bench)attack(1.45,.56,{area:true,dot:['tg_kakuja',.10,.60,4]});
+        break;
+      }
+      case 'oh_jotaro':
+        if(bench)attack(1.15,.28);
+        else {
+          applyStun(target,this.time+1000);
+          for(let i=0;i<6;i++)attack(.24,.28+i*.09);
+          attack(.60,1.26,{requiresHit:true});
+        }
+        break;
+      case 'oh_mori':
+        if(bench)attack(1.25,.31,{area:true});
+        else {
+          attack(.48,.25);
+          attack(.48,.49);
+          attack(1.40,.85,{area:true});
+        }
+        break;
+      case 'oh_aizen':
+        for(let i=0;i<(bench?2:4);i++)attack((bench?.48:.65)+i*.10,.52+i*.42,{magic:true,area:true});
+        break;
+    }
+    return true;
+  }
+
+  resolveMundo15({actor,carrier,target,mundo15:move}){
+    if(!this.present(target)||(move.requiresHit&&!move.sequence.hits))return;
+    const ratio=move.ratio+(move.ixaBonus&&move.sequence.ixa?.30:0);
+    const start=this.log.length;
+    this.hit(actor,target,{magic:!!move.magic,area:!!move.area,damage:actor[move.magic?'magic':'attack']*ratio});
+    if(!this.log.slice(start).some(e=>e.type==='dano'&&e.actor===actor.id&&e.target===target.id))return;
+    move.sequence.hits++;
+    if(move.ixa)move.sequence.ixa=true;
+    if(move.heal)this.heal(carrier,carrier.maxHp*move.heal*(actor.sustain??1));
+    if(!this.present(target))return;
+    if(move.stun)applyStun(target,Math.max(target.stunUntil??0,this.time+move.stun));
+    if(move.dot){
+      const [effect,ratio,seconds,left]=move.dot,period=seconds*1000;
+      (this.slayerDots??=new Map()).set(target.id+effect,{source:actor,target,damage:actor.attack*ratio,magic:false,period,left,at:this.time+period});
+      this.record('slayer_dot',actor,target,{effect,until:this.time+period*left});
+    }
+  }
+
   castAvulsos(actor,target,kit,role){
     const bench=role==='reserva',cfg=kit[bench?'bench':'main'];
     const carrier=bench?this.active(actor.side):actor;
@@ -845,7 +970,8 @@ class Combate {
         const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
         if(amount>0)this.heal(carrier,amount);
       }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
-        this.resolveAvulsos(event);
+        if(event.mundo15)this.resolveMundo15(event);
+        else this.resolveAvulsos(event);
       }
     }
   }
@@ -950,6 +1076,7 @@ class Combate {
           if (!ally || !target || !this.alive(reserve) || reserve === ally || this.blocked(reserve) || reserve.nextAssist > this.time) continue;
           reserve.nextAssist = this.time + 7000;
           if (reserve.healer) this.heal(ally, reserve.healer);
+          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
@@ -2664,7 +2791,13 @@ function stepBossShot(m,s,target,other,previous){
     else if(s.chainsaw)chainsawHit(m,s.chainsaw,target,s.attack,point,s.angle);
     else if(s.avulsos)avHit(m,s.avulsos,target,s.attack,point,s.angle);
     else if(s.overlord)ovHit(m,s.overlord,target,s.attack,point,s.angle);
-    else if(s.fate)fateHit(m,s.f,target,s.fate,point,s.angle,{projectile:true,skill:s.attack.skill});
+    else if(s.fate){
+      const hit=fateHit(m,s.f,target,s.fate,point,s.angle,{projectile:true,skill:s.attack.skill});
+      if(hit&&singulars[s.f.kind]){
+        if(s.sequence)s.sequence.hits++;
+        singularFlash(m,'impact',point,s.angle,s.f);
+      }
+    }
     else bossHit(m,s.f,target,s.attack,point,s.angle);
     return false;
   }
@@ -3350,7 +3483,245 @@ function avSeekFlash(m,side,u){
  note(m,'Yuji · Black Flash');
 }
 
+function singularCast(m,f,enemy,role){
+ const bench=role==='reserva',kit=singulars[f.kind],side=m.sides[f.side],other=m.sides[1-f.side];
+ if(m.t<(f.singularReady??0)||m.combat.blocked(f))return false;
+ f.ready=f.singularReady=m.t+kit.cd[+bench];
+ const name=bench?kit.bench:kit.main;
+ m.combat.record('especial',f,enemy,{role,name});announce(m,f,name,role);
+ if(!bench)f.actions++;
+ const jotaro=f.kind==='oh_jotaro',mori=f.kind==='oh_mori';
+ (m.singularMoves??=[]).push({f,carrier:side.team[side.slot],enemy,bench,origin:fatePoint(jotaro?side:other),born:m.t,at:m.t+(mori?.25:jotaro?.28:.52),stage:0,hits:0,aim:fateAngle(side,other)});
+ return true;
+}
+function singularFlash(m,kind,at,angle,f,range=12){
+ (m.singularFx??=[]).push({kind,...fatePoint(at),angle,range,born:m.t,f});
+}
+function singularHit(m,q,ratio,area){
+ const p=m.sides[1-q.f.side];
+ const magic=q.f.kind==='oh_aizen';
+ const before=m.combat.log.length;
+ m.combat.hit(q.f,q.enemy,{damage:q.f[magic?'magic':'attack']*ratio,magic,area,skill:true});
+ const hit=m.combat.log.slice(before).some(e=>e.type==='dano'&&e.target===q.enemy.id);
+ if(hit)singularFlash(m,'impact',p,q.aim,q.f);
+ return hit;
+}
+function starPunch(m,q,angle,amount){
+ q.lastPunch=m.t;q.punchIndex=(q.punchIndex??0)+1;
+ const side=m.sides[q.f.side],p=fateArenaPoint(fateShift(side,angle+Math.PI/2,(q.stage%2?1:-1)*1.3),R,R);
+ fateLaunch(m,q.f,{shot:'oh_fist',ratio:amount,width:13,radius:1.2,speed:130,range:q.bench?65:48},p,angle);
+ m.shots.at(-1).sequence=q;
+}
+function singularStep(m){
+ m.singularFx=(m.singularFx??[]).filter(e=>m.t-e.born<.42);
+ m.singularMoves=(m.singularMoves??[]).filter(q=>{
+  const {f,bench}=q,side=m.sides[f.side],other=m.sides[1-f.side],c=m.combat;
+  if(!c.present(q.carrier)||!c.alive(f)||!c.present(q.enemy)||c.blocked(f))return false;
+  if(m.t+1e-8<q.at)return true;
+  if(!q.swing)q.aim=fateAngle(side,other);
+  if(f.kind==='oh_jotaro'){
+   if(bench){if(q.stage++)return false;starPunch(m,q,q.aim,1.15);q.at=m.t+.28;return true;}
+   if(q.stage===0){
+    if(Math.hypot(other.x-q.origin.x,other.y-q.origin.y)>25+R){note(m,'Veredito · o alvo escapou do relógio');return false;}
+    applyNegative(q.enemy,'stunUntil',Math.max(q.enemy.stunUntil??0,c.time+1000));
+   }
+   if(q.stage<6){starPunch(m,q,q.aim,.24);q.stage++;q.at=m.t+(q.stage===6?.53:.09);return true;}
+   if(q.hits)singularHit(m,q,.60,false);
+   singularFlash(m,'release',q.origin,0,f,25);return false;
+  }
+  if(f.kind==='oh_mori'){
+   const kick=!bench&&q.stage<2;
+   const range=kick?12:bench?40:34;
+   if(kick){
+    const p=fateArenaPoint(fateShift(side,q.aim,Math.min(12,Math.max(0,Math.hypot(side.x-other.x,side.y-other.y)-2*R))),R,R);
+    singularFlash(m,'wake',side,q.aim,f);Object.assign(side,p);
+   }
+   if(!kick&&!q.swing){
+    q.swing=fatePoint(side);singularFlash(m,bench?'thrust':'sweep',q.swing,q.aim,f,range);
+    q.at=m.t+(bench?.06:.12);return true;
+   }
+   if(kick)singularFlash(m,'kick',side,q.aim,f,range);
+   const origin=q.swing??side, bearing=fateAngle(origin,other);
+   const offset=fateShift(other,bearing+Math.PI,R);
+   if(fateSector(origin,q.aim,offset,range,bench?.20:.85)||Math.hypot(origin.x-other.x,origin.y-other.y)<R)singularHit(m,q,kick?.48:bench?1.25:1.4,true);
+   if(!kick)return false;
+   q.stage++;q.at=m.t+.24;return true;
+  }
+  const radius=bench?10:16,dist=Math.hypot(q.origin.x-other.x,q.origin.y-other.y);
+  singularFlash(m,'pulse',q.origin,0,f,radius);
+  if(dist<=radius+R&&singularHit(m,q,(bench?.48:.65)+q.stage*.10,true)){
+   Object.assign(other,fateArenaPoint(fateShift(other,fateAngle(other,q.origin),Math.min(dist,4)),R,R));
+  }
+  q.stage++;q.at=m.t+.42;return q.stage<(bench?2:4);
+ });
+}
+
+function tokyoEffect(m,q,phase,p,angle=0,extra={}){
+  (m.tokyoFx??=[]).push({kind:q.f.kind,phase,...fatePoint(p),angle,born:m.t,...extra});
+}
+
+function tokyoCast(m,f,enemy,role){
+  const kit=TOKYO_KITS[f.kind],bench=role==='reserva',side=m.sides[f.side],carrier=side.team[side.slot];
+  const c=m.combat,other=m.sides[1-f.side];
+  if(m.t<(f.tokyoReady??0)||c.blocked(f)||!c.alive(f)||!c.present(carrier)||!c.present(enemy))return false;
+  f.ready=f.tokyoReady=m.t+kit.cd[Number(bench)];
+  const name=bench?kit.bench:kit.main;
+  c.record('especial',f,enemy,{name,role});
+  announce(m,f,name,role);
+  if(!bench)f.actions++;
+  const q={f,carrier,enemy,bench,born:m.t,stage:0,origin:fatePoint(other),angle:fateAngle(side,other),hits:0};
+  if(f.kind==='tg_eto'){
+    grantShield(carrier,f.maxHp*(bench?.16:.22));
+    tokyoEffect(m,q,'guard',side,0,{duration:1.15,follow:carrier});
+    if(bench)return true;
+  }
+  const delay={tg_touka:.32,tg_rize:bench?.48:.65,tg_juuzou:.30,tg_kaneki:.28,tg_arima:bench?.46:.30,tg_eto:.56}[f.kind];
+  q.at=m.t+delay;
+  if(f.kind==='tg_rize')q.lockAt=m.t+(bench?.18:.27);
+  (m.tokyoMoves??=[]).push(q);
+  return true;
+}
+
+function tokyoHit(m,q,target,point,angle,attack){
+  const c=m.combat,{f}=q,first=c.log.length;
+  const damage=f[attack.magic?'magic':'attack']*attack.ratio;
+  c.hit(f,target,{...attack,damage});
+  if(!c.log.slice(first).some(e=>e.type==='dano'&&e.actor===f.id&&e.target===target.id))return false;
+  q.hits++;
+  tokyoEffect(m,q,'impact',point,angle,{duration:.39});
+  return true;
+}
+
+function tokyoLaunch(m,q,from,angle,attack){
+  const point=fateArenaPoint(fateShift(from,angle,R),0,0);
+  m.shots.push({kind:'tokyoShot',q,f:q.f,side:q.f.side,...point,angle,attack,born:m.t,left:attack.range});
+}
+
+function tokyoShotStep(m,s,target,other,previous){
+  const ux=Math.cos(s.angle),uy=Math.sin(s.angle);
+  const wallX=ux>0?(100-s.x)/ux:ux<0?-s.x/ux:Infinity;
+  const wallY=uy>0?(50-s.y)/uy:uy<0?-s.y/uy:Infinity;
+  const full=s.attack.speed*DT,travel=Math.min(s.left,full,wallX,wallY);
+  const [x,y]=previous[1-s.side],factor=travel/full;
+  const contact=fateContact(s,{x,y},ux*travel-(other.x-x)*factor,uy*travel-(other.y-y)*factor,R+s.attack.radius);
+  if(contact>=0&&contact<=1){
+    const at=fateShift(s,s.angle,travel*contact);
+    if(s.q.hits<(s.attack.cap??Infinity)){
+      if(tokyoHit(m,s.q,target,at,s.angle,s.attack)&&s.attack.bleed&&m.combat.present(target)){
+        applyDot(m,s.f,target,'tg_suture',s.f.attack*.10,.55,2);
+      }
+    }else tokyoEffect(m,s.q,'fade',at,s.angle,{duration:.24});
+    return false;
+  }
+  s.x+=ux*travel;s.y+=uy*travel;s.left-=travel;
+  if(s.left>1e-8&&travel>=full-1e-8)return true;
+  tokyoEffect(m,s.q,'fade',s,s.angle,{duration:.24});
+  return false;
+}
+
+function tokyoLineTouches(from,angle,distance,point,radius){
+  const end=fateShift(from,angle,distance);
+  const x=end.x-from.x,y=end.y-from.y;
+  const t=fateClamp(((point.x-from.x)*x+(point.y-from.y)*y)/(distance*distance),0,1);
+  return Math.hypot(point.x-from.x-x*t,point.y-from.y-y*t)<=radius;
+}
+
+function tokyoDashHit(m,dash,enemy,point){
+  const q=dash.tokyo;
+  tokyoEffect(m,q,'cut',point,dash.angle,{duration:.34});
+  if(tokyoHit(m,q,enemy,point,dash.angle,{ratio:1.50,dash:true})&&m.combat.present(enemy)){
+    applyDot(m,q.f,enemy,'tg_suture',q.f.attack*.12,.55,3);
+  }
+}
+
+function tokyoStep(m){
+  m.tokyoFx=(m.tokyoFx??[]).filter(e=>m.t-e.born<e.duration);
+  m.tokyoMoves=(m.tokyoMoves??[]).filter(q=>{
+    const {f,carrier,enemy,bench}=q,c=m.combat,side=m.sides[f.side],other=m.sides[1-f.side];
+    if(!c.alive(f)||!c.present(carrier)||!c.present(enemy)||c.blocked(f))return false;
+    if(f.kind==='tg_rize'&&!q.locked){
+      q.origin=fatePoint(other);
+      if(m.t+1e-8>=q.lockAt)q.locked=true;
+    }
+    if(m.t+1e-8<q.at)return true;
+    const angle=fateAngle(side,other);
+    switch(f.kind){
+      case 'tg_touka':
+        for(const offset of bench?[0]:[-.24,-.12,0,.12,.24]){
+          tokyoLaunch(m,q,side,angle+offset,{ratio:bench?.80:.36,magic:true,projectile:true,range:60,speed:bench?125:105,radius:.72,cap:bench?1:3});
+        }
+        tokyoEffect(m,q,'wing',side,angle,{duration:.32,follow:carrier});
+        break;
+      case 'tg_rize': {
+        const radius=bench?11:15;
+        tokyoEffect(m,q,'cage',q.origin,0,{duration:.48,radius});
+        if(Math.hypot(other.x-q.origin.x,other.y-q.origin.y)<=radius+R&&tokyoHit(m,q,enemy,other,angle,{ratio:bench?.65:1.15,magic:true,area:true})&&c.present(enemy)){
+          const until=c.time+(bench?500:750);
+          applyNegative(enemy,'stunUntil',Math.max(enemy.stunUntil??0,until));
+          if(enemy.stunUntil>=until)note(m,'Rize · alvo preso pelo Rinkaku');
+        }else note(m,'Rize · cerco sem acerto');
+        break;
+      }
+      case 'tg_juuzou':
+        if(bench){
+          tokyoLaunch(m,q,side,angle,{ratio:.65,projectile:true,range:52,speed:119,radius:.7,bleed:true});
+        }else if(!side.dash){
+          side.dash={tokyo:q,born:m.t,angle:q.angle,speed:97,duration:.38};
+        }
+        break;
+      case 'tg_kaneki': {
+        const reach=bench?22:27,radius=2.1;
+        tokyoEffect(m,q,'rinkaku',side,angle,{duration:.31,reach,alternate:q.stage>0});
+        if(tokyoLineTouches(side,angle,reach,other,radius+R)&&tokyoHit(m,q,enemy,other,angle,{ratio:bench?.75:.80,projectile:true})){
+          const hp=carrier.hp;
+          c.heal(carrier,carrier.maxHp*.05);
+          if(carrier.hp>hp){
+            tokyoEffect(m,q,'heal',side,0,{duration:.48,follow:carrier});
+            note(m,'Kaneki · +'+Math.round(carrier.hp-hp)+' PV');
+          }
+        }
+        if(!bench&&q.stage++===0){q.at=m.t+.28;return true;}
+        break;
+      }
+      case 'tg_arima': {
+        if(!bench&&q.stage===0){
+          const reach=23;
+          tokyoEffect(m,q,'ixa',side,q.angle,{duration:.25,reach});
+          q.ixaHit=tokyoLineTouches(side,q.angle,reach,other,R+1.15)&&tokyoHit(m,q,enemy,other,q.angle,{ratio:1.05,projectile:true});
+          q.stage=1;q.angle=angle;q.at=m.t+.46;
+          return true;
+        }
+        tokyoEffect(m,q,'beam',side,q.angle,{duration:.19,reach:bench?53:67,originator:q});
+        break;
+      }
+      case 'tg_eto': {
+        const reach=20,half=.88;
+        tokyoEffect(m,q,'owl',side,q.angle,{duration:.46,reach});
+        const within=fateSector(side,q.angle,other,reach+R,half)
+          ||[-half,half].some(offset=>tokyoLineTouches(side,q.angle+offset,reach,other,R));
+        if(within&&tokyoHit(m,q,enemy,other,q.angle,{ratio:1.45,area:true})&&c.present(enemy)){
+          applyDot(m,f,enemy,'tg_kakuja',f.attack*.10,.60,4);
+        }
+        break;
+      }
+    }
+    return false;
+  });
+  for(const e of m.tokyoFx){
+    if(e.phase!=='beam'||e.spent)continue;
+    const q=e.originator,c=m.combat,side=m.sides[1-q.f.side];
+    if(!c.alive(q.f)||!c.present(q.enemy)){e.spent=true;continue;}
+    if(!tokyoLineTouches(e,e.angle,e.reach,side,R+1.35))continue;
+    e.spent=true;
+    if(tokyoHit(m,q,q.enemy,side,e.angle,{ratio:q.bench?.70:q.ixaHit?1.40:1.10,magic:true,area:true})&&c.present(q.enemy)){
+      applyNegative(q.enemy,'stunUntil',Math.max(q.enemy.stunUntil??0,c.time+450));
+    }
+  }
+}
+
 function arenaCast(m,f,enemy,role){
+  if(TOKYO_KITS[f.kind])return tokyoCast(m,f,enemy,role);
+  if(singulars[f.kind])return singularCast(m,f,enemy,role);
   if(singularSkills[f.kind])return castSingular(m,f,role);
   if(AV_KITS[f.kind])return avCast(m,f,enemy,role);
   if(OVERLORD_KITS[f.kind])return ovStart(m,f,enemy,role);
@@ -3861,7 +4232,7 @@ function fireBatch(m,f,art,attack,range,speed,origin){
   m.shots.push({kind:'batch',basic:attack.skill===false,art,angle,side:f.side,f,born:m.t,speed,range,radius:projectileRadius[art]??(art==='saitama_soco'?3.2:1),
     x:from.x+(origin?0:R)*Math.cos(angle),y:from.y+(origin?0:R)*Math.sin(angle),attacks:[attack]});
 }
-const mageShots={av_itachi:'itachi_shuriken',av_kurumi:'kurumi_disparo',av_esdeath:'esdeath_lanca',av_atem:'atem_carta',ov_ainz:'ainz_dardo',ov_demiurge:'demiurge_chama',fate_rin:'rin_gema',fate_gilgamesh:'gil_espada',csm_makima:'makima_basico',slayer_kokushibo:'slayer_kokushibo_basic',div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
+const mageShots={tg_touka:'tg_crystal',oh_aizen:'rin_gema',av_itachi:'itachi_shuriken',av_kurumi:'kurumi_disparo',av_esdeath:'esdeath_lanca',av_atem:'atem_carta',ov_ainz:'ainz_dardo',ov_demiurge:'demiurge_chama',fate_rin:'rin_gema',fate_gilgamesh:'gil_espada',csm_makima:'makima_basico',slayer_kokushibo:'slayer_kokushibo_basic',div_king:'chastiefol_basico',m3_ace:'basico_ace',m3_genos:'basico_genos',m3_kakashi:'basico_kakashi',m3_chrollo:'basico_chrollo',m2_frieren:'centelha',m_byakuya:'lamina',madara_jubi:'madara_disparo',yuno_stars:'yuno_basico',tetsuo:'tetsuo_basico',mob:'mob_basico',veldora:'veldora_basico',anos:'anos_basico',yamamoto:'yamamoto_basico',johnny:'johnny_basico',dominio:'gojo_basico',santuario:'sukuna_basico',beerus:'beerus_basico',kaguya:'kaguya_basico'};
 const projectileRadius={asta_corte:2.6,asta_retorno:2,madara_disparo:2,yuno_disparo:1.8,shanks_corte:2.6,broly_onda:2.4,blast_disparo:2,luffy_chicote:2.6,mob_descarga:2.4,vegeta_feixe:2.4,kaido_sopro:3.0,benimaru_corte:2.7,veldora_raio:1.8,luminous_lanca:1.8,anos_fonte:2.1,meliodas_corte:3,meruem_esfera:2.4,meruem_lamina:2,beerus_hakai:5.2,beerus_basico:1.1,kaguya_basico:1.0,shinra_golpe:2.3};
 function quakeRadius(age){return [3,8,14,18][Math.min(3,Math.floor(Math.max(0,age)/.06))]}
 function quakeContact(m,q,victim,position){
@@ -3882,6 +4253,7 @@ function resolveShots(m,previous){
   m.shots=m.shots.filter(s=>{
     const caster=m.sides[s.side],other=m.sides[1-s.side],victim=other.team[other.slot];
     if(!m.combat.alive(s.f)||!victim||!m.combat.present(victim))return false;
+    if(s.kind==='tokyoShot')return tokyoShotStep(m,s,victim,other,previous);
     if(s.visual){
       const distance=Math.min(s.range-(s.traveled??0),s.speed*DT);
       s.x+=Math.cos(s.angle)*distance;
@@ -4044,7 +4416,7 @@ function stepDots(m,target){
   for(const [key,state] of target.dots??[]){
     if(!m.combat.present(target)||!m.combat.alive(state.source)){target.dots.delete(key);continue}
     if(m.t+1e-8<state.next)continue;
-    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:!['dot_sangramento','tanjiro_brasas','inosuke_ferida','denji_ferida','akame_maldicao'].includes(key),damage:state.damage});
+    m.combat.hit(state.source,target,{area:true,skill:false,periodic:true,magic:!['dot_sangramento','tanjiro_brasas','inosuke_ferida','denji_ferida','akame_maldicao','tg_suture','tg_kakuja'].includes(key),damage:state.damage});
     state.lastTick=m.t;state.next+=state.period;
     if(--state.count===0||!m.combat.present(target))target.dots.delete(key);
   }
@@ -4123,6 +4495,7 @@ function stepDuel(m){
     const dist=Math.min(speed*DT,wallX,wallY);
     s.x+=dist*ux;s.y+=dist*uy;
     if(dist<speed*DT||m.t-s.dash.born>=(s.dash.duration??.4)){
+      if(s.dash.tokyo)s.tokyoDashEnd=s.dash;
       if(s.dash.avulsos)s.avDashEnd=s.dash;
       if(s.dash.overlord)s.ovDashEnd=s.dash;
       if(s.dash.fate)s.fateDashEnd=s.dash;
@@ -4141,6 +4514,12 @@ function stepDuel(m){
     s.x=x+t*(s.x-x);s.y=y+t*(s.y-y);
     delete s.dash;
     const flash={kind:'rei',x:(s.x+ox+t*(o.x-ox))/2,y:(s.y+oy+t*(o.y-oy))/2,time:m.t,angle:dash.angle};
+    if(dash.tokyo){
+      delete s.tokyoDashEnd;
+      tokyoDashHit(m,dash,enemy,flash);
+      m.contact=Math.max(m.contact,m.t+.45);
+      return;
+    }
     if(dash.avulsos){
       delete s.avDashEnd;
       avHit(m,dash.avulsos,enemy,{...dash.attack,dash:true},flash,dash.angle);
@@ -4210,6 +4589,7 @@ function stepDuel(m){
       f.actions++;
       if(f.kind==='rimuru'&&f.storedMagic){arenaCast(m,f,g,'principal');continue}
       markBasic(m,f,m.sides[1-i]);
+      if(f.kind==='oh_jotaro'&&!m.singularMoves?.some(q=>q.f===f))singularFlash(m,'basicStand',m.sides[i],fateAngle(m.sides[i],m.sides[1-i]),f);
       if(combat.hit(f,g,{damage:rawCollision(f),skill:false,magic:!!f.magicBasic})){
         f.hits++;
         f.contactReady=m.t+.45*basicAcceleration(m,f);
@@ -4225,7 +4605,13 @@ function stepDuel(m){
     if(spendLostAction(m,f))continue;
     f.actions++;
     markBasic(m,f,m.sides[1-f.side]);
-    if(AV_KITS[f.kind]?.basic){
+    if(f.kind==='tg_touka'){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      tokyoLaunch(m,{f,hits:0},from,fateAngle(from,to),{ratio:.60,magic:true,projectile:true,skill:false,range:51,speed:94,radius:.72});
+    }else if(f.kind==='oh_aizen'){
+      const from=m.sides[f.side],to=m.sides[1-f.side];
+      fateLaunch(m,f,{shot:'rin_gema',ratio:.45,magic:true,range:66,width:10,speed:94},from,fateAngle(from,to),true);
+    }else if(AV_KITS[f.kind]?.basic){
       const from=m.sides[f.side],to=m.sides[1-f.side];
       avLaunch(m,{f,carrier:f,cfg:AV_KITS[f.kind].basic},from,fateAngle(from,to),true);
       continue;
@@ -4255,6 +4641,13 @@ function stepDuel(m){
   stepBossMoves(m);
   stepSlayerMoves(m);
   stepChainsaw(m);
+  if(m.tokyoMoves?.length||m.tokyoFx?.length)tokyoStep(m);
+  if(m.singularMoves?.length||m.singularFx?.length)singularStep(m);
+  for(const side of m.sides)if(side.tokyoDashEnd){
+    const dash=side.tokyoDashEnd;
+    tokyoEffect(m,dash.tokyo,'fade',side,dash.angle,{duration:.24});
+    delete side.tokyoDashEnd;
+  }
   if(m.ovMoves?.length||m.overlordFx?.length)ovStep(m);
   if(m.avMoves?.length||m.avFx?.length||m.avTraps?.length||m.avIceFields?.length||active.some(u=>u.avRewind||u.avBlackFlash))avStep(m);
   if(m.fateMoves||m.fateTraps||m.fateFx)fateStep(m,previous);
@@ -4495,6 +4888,16 @@ const WORLDS = [
     elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
     boss:{name:"Ainz Ooal Gown",level:142,base:[723,44,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
   },
+  {
+    name:"20º Distrito", universe:"Tokyo Ghoul", art:"15-20o-distrito",
+    areas:[
+      {name:"Arredores do Anteiku",enemy:"Touka Kirishima",color:"Azul",levels:[141,143],unlock:140,base:[185,21,11,12],description:"Enfrente Touka Kirishima para avançar."},
+      {name:"Ruas do 20º Distrito",enemy:"Juuzou Suzuya",color:"Amarelo",levels:[144,146],unlock:144,base:[260,28,14,14],description:"Enfrente Juuzou Suzuya para avançar."},
+      {name:"Zona de Quarentena",enemy:"Rize Kamishiro",color:"Roxo",levels:[147,150],unlock:147,base:[337,34,16,17],description:"Vença 155 encontros para liberar a Coruja de Um Olho."}
+    ],
+    elite:{name:"Kishou Arima",level:149,base:[493,39,18,18],color:"Branco"},
+    boss:{name:"Eto Yoshimura · Coruja de Um Olho",level:152,base:[745,45,24,22],kind:"tg_eto",arenaKind:"tg_eto",skill:"Coruja de Um Olho · Ruptura Kakuja",color:"Preto"}
+  },
 ];
 const worldOf = state=>WORLDS[state.world??0];
 const MAX_LEVEL=WORLDS.length*10;
@@ -4709,8 +5112,27 @@ const roster = [
   ["alternatter-atem","Atem",7,"Dourado","Mágico","av_atem","Ataque básico",["Yu-Gi-Oh!",{"magic":15}],"ap-alternatter-atem","Yu-Gi-Oh!"],
   ["demon-toriko","Toriko",7,"Laranja","Combatente","tribute_toriko","Ataque básico",["Toriko",{"attack":15}],"ap-demon-toriko","Toriko"],
   ["sword-kim-dokja","Kim Dokja",8,"Preto","Suporte","tribute_kim","Cura de apoio",["Omniscient Reader",{"resistance":18}],"ap-sword-kim-dokja","Omniscient Reader"],
+  ["jotaro-over-heaven", "Jotaro Over Heaven", 9, "Dourado", "Combatente", "oh_jotaro", "Veredito do Tempo · Barragem Muda", ["JoJo", {"attack": 19}], "ap-jotaro-over-heaven", "JoJo"],
+  ["jin-mori-nirvana", "Jin Mori Nirvana", 9, "Turquesa", "Combatente", "oh_mori", "Três Passos do Nirvana", ["The God of High School", {"attack": 19}], "ap-jin-mori-nirvana", "The God of High School"],
+  ["aizen-transcendente", "Aizen Transcendente", 9, "Roxo", "Mágico", "oh_aizen", "Prisão do Hōgyoku", ["Bleach", {"magic": 19}], "ap-aizen-transcendente", "Bleach"],
+  ["tokyo-touka", "Touka Kirishima", 3, "Azul", "Mágico", "tg_touka", "Ukaku · Leque de Cristais", ["Tokyo Ghoul", {"magic": 7}], "ap-tokyo-touka", "Tokyo Ghoul"],
+  ["tokyo-rize", "Rize Kamishiro", 4, "Roxo", "Suporte", "tg_rize", "Rinkaku · Cerco Carmesim", ["Tokyo Ghoul", {"resistance": 9}], "ap-tokyo-rize", "Tokyo Ghoul"],
+  ["tokyo-juuzou", "Juuzou Suzuya", 5, "Amarelo", "Combatente", "tg_juuzou", "13’s Jason · Ceifa em Investida", ["Tokyo Ghoul", {"attack": 11}], "ap-tokyo-juuzou", "Tokyo Ghoul"],
+  ["tokyo-kaneki", "Ken Kaneki", 6, "Vermelho", "Combatente", "tg_kaneki", "Rinkaku · Presas e Regeneração", ["Tokyo Ghoul", {"attack": 13}], "ap-tokyo-kaneki", "Tokyo Ghoul"],
+  ["tokyo-arima", "Kishou Arima", 7, "Branco", "Combatente", "tg_arima", "IXA · Estocada / Narukami", ["Tokyo Ghoul", {"attack": 15}], "ap-tokyo-arima", "Tokyo Ghoul"],
+  ["tokyo-eto", "Eto Yoshimura", 8, "Preto", "Guardião", "tg_eto", "Coruja de Um Olho · Ruptura Kakuja", ["Tokyo Ghoul", {"defense": 17}], "ap-tokyo-eto", "Tokyo Ghoul"],
 ];
 const approvedArt = {
+  "jotaro-over-heaven":"jotaro-over-heaven",
+  "jin-mori-nirvana":"jin-mori-nirvana",
+  "aizen-transcendente":"aizen-transcendente",
+  "tokyo-touka":"tokyo-touka",
+  "tokyo-rize":"tokyo-rize",
+  "tokyo-juuzou":"tokyo-juuzou",
+  "tokyo-kaneki":"tokyo-kaneki",
+  "tokyo-arima":"tokyo-arima",
+  "tokyo-eto":"tokyo-eto",
+
   'dio-over-heaven':'dio-over-heaven',
   'goku-xeno-limite-rompido':'goku-xeno-limite-rompido',
   'saitama-eco-do-futuro':'saitama-eco-do-futuro',
@@ -4915,6 +5337,16 @@ const CHARACTERS = Object.fromEntries(roster.map(([id,name,tier,color,role,kind,
     sprite:approvedArt[id]?'ap-'+approvedArt[id]:sprite,universe}];
 }));
 const SKILL_EFFECTS = {
+  oh_jotaro:"O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.",
+  oh_mori:"Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.",
+  oh_aizen:"Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.",
+  tg_touka:"Campo · Ukaku · Leque de Cristais (6 s). Dispara cinco cristais em leque na direção atual do inimigo. Cada cristal causa 36% da Magia, com até três acertos por leque (108% no total). Básico: um cristal de 60% da Magia. Banco · Fragmento de Cobertura (9 s). Um cristal mais rápido, de 80% da Magia. Pode errar.",
+  tg_rize:"Campo · Rinkaku · Cerco Carmesim (8 s). O círculo acompanha o alvo nos primeiros 0,27 s e então fica fixo. Após mais 0,38 s, os tentáculos causam 115% da Magia e imobilizam por 0,75 s quem estiver na área. Banco · Estaca de Contenção (11 s). Círculo menor. Fixa após 0,18 s e fecha 0,30 s depois. Causa 65% da Magia e imobiliza por 0,5 s.",
+  tg_juuzou:"Campo · 13’s Jason · Ceifa em Investida (7 s). Mira no início da carga e investe em linha reta. A primeira colisão causa 150% do Ataque e abre um ferimento: três pulsos de 12% do Ataque, a cada 0,55 s. Banco · Scorpion · Faca de Apoio (10 s). Arremessa uma faca de 65% do Ataque. Se acertar, aplica dois pulsos de ferimento de 10%, a cada 0,55 s.",
+  tg_kaneki:"Campo · Rinkaku · Presas e Regeneração (8 s). Dispara dois rasantes de tentáculos em sequência, cada um com mira própria. Cada rasante que acertar causa 80% do Ataque e recupera 5% dos PV máximos de Kaneki. Banco · Rebote do Rinkaku (11 s). Um rasante de 75% do Ataque. Se acertar, recupera 5% dos PV máximos do aliado ativo.",
+  tg_arima:"Campo · IXA · Estocada / Narukami (9 s). IXA estoca à curta distância e causa 105% do Ataque. Depois, Narukami ocupa uma faixa fixa por 0,19 s e acerta uma vez. Causa 110% da Magia, ou 140% se IXA acertou, e atordoa por 0,45 s. Banco · Narukami · Descarga de Apoio (12 s). Narukami causa 70% da Magia e atordoa por 0,45 s.",
+  tg_eto:"Campo · Coruja de Um Olho · Ruptura Kakuja (10 s). Ergue um escudo de 22% dos próprios PV máximos e depois golpeia um setor à frente. O corte causa 145% do Ataque e aplica quatro pulsos de 10% do Ataque, a cada 0,60 s. Banco · Carapaça da Coruja (13 s). Ergue no aliado um escudo de 16% dos PV máximos de Eto. Em ambas as posições, prevalece o maior escudo.",
+
   singular_dio:'Arena: investida de 210% do Ataque que remove escudos, quatro socos de 25% e uma fenda de 80% da Magia. No banco, reduz o próximo golpe em 65% e lança um contrasselo de 135% da Magia.',
   singular_xeno:'Arena: um feixe de 215% da Magia e dois fragmentos de 55%. No banco, abre duas fendas com feixes de 85% da Magia cada.',
   singular_saitama:'Arena: soco de 190% do Ataque com eco de 130%. No banco, arma uma zona de defesa e dispara uma contraonda de 155% do Ataque.',
@@ -5292,7 +5724,7 @@ function fighter(unit, coords=[55,50], leader=null, tactical=false, mastery=null
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -5772,7 +6204,7 @@ const TRANSCENDENT_IDS=Object.values(CHARACTERS).filter(c=>c.tier===8).map(c=>c.
 function ballBoss(index,level,factor,raid){
   const b=WORLDS[index].boss,g=scale(level)*factor;
   const [hp,attack,defense,resistance]=b.base.map(v=>Math.round(v*g));
-  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:b.arenaKind==='ov_ainz'?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
+  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:['ov_ainz','tg_eto'].includes(b.arenaKind)?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
     sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,attack,magic:attack,defense,resistance,x:60,y:50};
 }
 function transcendentBoss(slotIndex,level,factor){
@@ -5879,7 +6311,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:7,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:8,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 function challenge(state,now){
@@ -6459,7 +6891,7 @@ class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-69';
+const BUILD='nexus-namek-70';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -6909,7 +7341,7 @@ async function rankedMatch(db,id,{day,attempt}){
     reject(409,'Sem adversários disponíveis. Cada jogador pode ser sorteado uma vez por ciclo.');
   }
   const other=rival._team;
-  const run={physics:7,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
+  const run={physics:8,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
   const match=duelEngine.finishDuel(duelEngine.createDuel(run.left,run.right,run.limit));
   run.result=match.result;
   run.launchSeed=match.launchSeed;

@@ -502,3 +502,7 @@ button.dex-card:hover,button.dex-card:focus-visible{border-color:#9de2c7;backgro
 .stage .slayer-status[data-dot-kind="geralt_brasas"]{background-image:url("art/avulsos-fx/geralt_estado.png");background-size:700% 100%;animation-name:geralt_estado-frames;animation-duration:385ms;animation-timing-function:steps(7,end)}
 @keyframes geralt_estado-frames{to{background-position-x:116.666667%}}
 @media(prefers-reduced-motion:reduce){.stage .slayer-status[data-dot-kind="geralt_brasas"]{animation:none}}
+
+[data-world="14"]{--paisagem:url("art/worlds/15-20o-distrito.webp")}
+.arena[data-world="14"]{background-position:center;background-size:100% 100%}
+#duel-field[data-world="14"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
