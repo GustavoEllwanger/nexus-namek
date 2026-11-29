@@ -7182,9 +7182,10 @@ function recoveryDeadline(state,now,conservative,budgetMs){
   if(conservative||now-state.clock<=30000||!Number.isFinite(ms)||ms<=0)return null;
   return performance.now()+Math.min(ms,1000);
 }
-async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
+async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
+  const wasRecovering=state.recoveringOffline===true;
   const previousCollection=JSON.stringify(state.collection);
   const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
@@ -7226,7 +7227,16 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
     delete state.ranksStale;
   }
   const refreshRanks=!partial&&ranksChanged;
+  const rare=rareAlerts?entries.map(e=>e.recruit).filter(u=>u&&CHARACTERS[u.id]?.tier>=8):[];
   const save=()=>{
+    let captures=[];
+    if(rare.length){
+      const discovered=db.prepare('SELECT tier FROM nexus_discoveries WHERE tier=9').first();
+      captures=rare.map(unit=>{
+        const {tier,name}=CHARACTERS[unit.id];
+        return {uid:unit.uid,tier,name:tier===9&&!discovered?null:name,shiny:unit.shiny};
+      });
+    }
     allocateSerials(db,units);
     const ranks=refreshRanks?rankedUnits(state.collection,dexMastery(state)):[];
     const rankFields=refreshRanks?'power=?,top_units=?,rare_units=?,':'';
@@ -7234,9 +7244,12 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
       ${rankFields}revision=revision+1 WHERE id=? AND revision=?`)
       .bind(JSON.stringify(state),played,lastSeen,...ranks,id,row.revision).run();
     if(!result.meta.changes)reject(409,'A campanha está sendo atualizada. Tente novamente.','SYNC_CONTENTION');
+    if(rareAlerts&&(captures.length||wasRecovering&&!partial)){
+      rareAlerts.enqueue({player:id,playerName:row.name,captures,partial});
+    }
   };
   // Só os saves com seriais novos precisam agrupar mais de uma operação.
-  if(units.length)db.transaction(save);
+  if(units.length||rareAlerts&&wasRecovering&&!partial)db.transaction(save);
   else save();
   if(refreshRanks||changed||(state.towerCleared??0)!==previousTower)invalidateRankings(db);
   if(partial){
@@ -7584,7 +7597,7 @@ export default {
         if(path==='/api/community/arena-season-claim')return json(await claimArenaSeason(db,id));
         if(path==='/api/community/world-boss/claim')return json(await claimWorldBoss(db,id));
         if(path==='/api/community/ranked')return json(await rankedMatch(db,id,body));
-        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS));
+        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS,env.rareAlerts));
         if(path==='/api/community/profile'){
           let patch;
           const owner=await db.prepare('SELECT code FROM nexus_players WHERE id=?').bind(id).first();
