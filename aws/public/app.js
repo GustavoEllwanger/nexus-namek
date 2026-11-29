@@ -1,3 +1,4 @@
+import * as build69Duel from './duel-v7.js';
 import * as singularDuel from './duel-v6.js';
 import {unitLabel} from './unit-label.js';
 import * as rebalanceDuel from './duel-v5.js';
@@ -228,7 +229,7 @@ function switchFight(key){
   ({duel=null,rival=null,viewingRun=null}=savedFights.get(key)??{});
   fightContext=key;frameTime=0;carry=0;
 }
-const arenaReplay={7:{createDuel,stepDuel,finishDuel},6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
+const arenaReplay={8:{createDuel,stepDuel,finishDuel},7:build69Duel,6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
 function replayRules(run){return arenaReplay[run.physics]??legacyDuel}
 function watchRun(run){
   if(!run.ranked)mode=run.raid?'raid':run.weekly?'weeklyTower':'tower';

@@ -145,6 +145,16 @@ export const WORLDS = [
     elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
     boss:{name:"Ainz Ooal Gown",level:142,base:[723,44,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
   },
+  {
+    name:"20º Distrito", universe:"Tokyo Ghoul", art:"15-20o-distrito",
+    areas:[
+      {name:"Arredores do Anteiku",enemy:"Touka Kirishima",color:"Azul",levels:[141,143],unlock:140,base:[185,21,11,12],description:"Enfrente Touka Kirishima para avançar."},
+      {name:"Ruas do 20º Distrito",enemy:"Juuzou Suzuya",color:"Amarelo",levels:[144,146],unlock:144,base:[260,28,14,14],description:"Enfrente Juuzou Suzuya para avançar."},
+      {name:"Zona de Quarentena",enemy:"Rize Kamishiro",color:"Roxo",levels:[147,150],unlock:147,base:[337,34,16,17],description:"Vença 155 encontros para liberar a Coruja de Um Olho."}
+    ],
+    elite:{name:"Kishou Arima",level:149,base:[493,39,18,18],color:"Branco"},
+    boss:{name:"Eto Yoshimura · Coruja de Um Olho",level:152,base:[745,45,24,22],kind:"tg_eto",arenaKind:"tg_eto",skill:"Coruja de Um Olho · Ruptura Kakuja",color:"Preto"}
+  },
 ];
 export const worldOf = state=>WORLDS[state.world??0];
 export const MAX_LEVEL=WORLDS.length*10;
@@ -359,8 +369,27 @@ const roster = [
   ["alternatter-atem","Atem",7,"Dourado","Mágico","av_atem","Ataque básico",["Yu-Gi-Oh!",{"magic":15}],"ap-alternatter-atem","Yu-Gi-Oh!"],
   ["demon-toriko","Toriko",7,"Laranja","Combatente","tribute_toriko","Ataque básico",["Toriko",{"attack":15}],"ap-demon-toriko","Toriko"],
   ["sword-kim-dokja","Kim Dokja",8,"Preto","Suporte","tribute_kim","Cura de apoio",["Omniscient Reader",{"resistance":18}],"ap-sword-kim-dokja","Omniscient Reader"],
+  ["jotaro-over-heaven", "Jotaro Over Heaven", 9, "Dourado", "Combatente", "oh_jotaro", "Veredito do Tempo · Barragem Muda", ["JoJo", {"attack": 19}], "ap-jotaro-over-heaven", "JoJo"],
+  ["jin-mori-nirvana", "Jin Mori Nirvana", 9, "Turquesa", "Combatente", "oh_mori", "Três Passos do Nirvana", ["The God of High School", {"attack": 19}], "ap-jin-mori-nirvana", "The God of High School"],
+  ["aizen-transcendente", "Aizen Transcendente", 9, "Roxo", "Mágico", "oh_aizen", "Prisão do Hōgyoku", ["Bleach", {"magic": 19}], "ap-aizen-transcendente", "Bleach"],
+  ["tokyo-touka", "Touka Kirishima", 3, "Azul", "Mágico", "tg_touka", "Ukaku · Leque de Cristais", ["Tokyo Ghoul", {"magic": 7}], "ap-tokyo-touka", "Tokyo Ghoul"],
+  ["tokyo-rize", "Rize Kamishiro", 4, "Roxo", "Suporte", "tg_rize", "Rinkaku · Cerco Carmesim", ["Tokyo Ghoul", {"resistance": 9}], "ap-tokyo-rize", "Tokyo Ghoul"],
+  ["tokyo-juuzou", "Juuzou Suzuya", 5, "Amarelo", "Combatente", "tg_juuzou", "13’s Jason · Ceifa em Investida", ["Tokyo Ghoul", {"attack": 11}], "ap-tokyo-juuzou", "Tokyo Ghoul"],
+  ["tokyo-kaneki", "Ken Kaneki", 6, "Vermelho", "Combatente", "tg_kaneki", "Rinkaku · Presas e Regeneração", ["Tokyo Ghoul", {"attack": 13}], "ap-tokyo-kaneki", "Tokyo Ghoul"],
+  ["tokyo-arima", "Kishou Arima", 7, "Branco", "Combatente", "tg_arima", "IXA · Estocada / Narukami", ["Tokyo Ghoul", {"attack": 15}], "ap-tokyo-arima", "Tokyo Ghoul"],
+  ["tokyo-eto", "Eto Yoshimura", 8, "Preto", "Guardião", "tg_eto", "Coruja de Um Olho · Ruptura Kakuja", ["Tokyo Ghoul", {"defense": 17}], "ap-tokyo-eto", "Tokyo Ghoul"],
 ];
 const approvedArt = {
+  "jotaro-over-heaven":"jotaro-over-heaven",
+  "jin-mori-nirvana":"jin-mori-nirvana",
+  "aizen-transcendente":"aizen-transcendente",
+  "tokyo-touka":"tokyo-touka",
+  "tokyo-rize":"tokyo-rize",
+  "tokyo-juuzou":"tokyo-juuzou",
+  "tokyo-kaneki":"tokyo-kaneki",
+  "tokyo-arima":"tokyo-arima",
+  "tokyo-eto":"tokyo-eto",
+
   'dio-over-heaven':'dio-over-heaven',
   'goku-xeno-limite-rompido':'goku-xeno-limite-rompido',
   'saitama-eco-do-futuro':'saitama-eco-do-futuro',
@@ -565,6 +594,16 @@ export const CHARACTERS = Object.fromEntries(roster.map(([id,name,tier,color,rol
     sprite:approvedArt[id]?'ap-'+approvedArt[id]:sprite,universe}];
 }));
 export const SKILL_EFFECTS = {
+  oh_jotaro:"O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.",
+  oh_mori:"Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.",
+  oh_aizen:"Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.",
+  tg_touka:"Campo · Ukaku · Leque de Cristais (6 s). Dispara cinco cristais em leque na direção atual do inimigo. Cada cristal causa 36% da Magia, com até três acertos por leque (108% no total). Básico: um cristal de 60% da Magia. Banco · Fragmento de Cobertura (9 s). Um cristal mais rápido, de 80% da Magia. Pode errar.",
+  tg_rize:"Campo · Rinkaku · Cerco Carmesim (8 s). O círculo acompanha o alvo nos primeiros 0,27 s e então fica fixo. Após mais 0,38 s, os tentáculos causam 115% da Magia e imobilizam por 0,75 s quem estiver na área. Banco · Estaca de Contenção (11 s). Círculo menor. Fixa após 0,18 s e fecha 0,30 s depois. Causa 65% da Magia e imobiliza por 0,5 s.",
+  tg_juuzou:"Campo · 13’s Jason · Ceifa em Investida (7 s). Mira no início da carga e investe em linha reta. A primeira colisão causa 150% do Ataque e abre um ferimento: três pulsos de 12% do Ataque, a cada 0,55 s. Banco · Scorpion · Faca de Apoio (10 s). Arremessa uma faca de 65% do Ataque. Se acertar, aplica dois pulsos de ferimento de 10%, a cada 0,55 s.",
+  tg_kaneki:"Campo · Rinkaku · Presas e Regeneração (8 s). Dispara dois rasantes de tentáculos em sequência, cada um com mira própria. Cada rasante que acertar causa 80% do Ataque e recupera 5% dos PV máximos de Kaneki. Banco · Rebote do Rinkaku (11 s). Um rasante de 75% do Ataque. Se acertar, recupera 5% dos PV máximos do aliado ativo.",
+  tg_arima:"Campo · IXA · Estocada / Narukami (9 s). IXA estoca à curta distância e causa 105% do Ataque. Depois, Narukami ocupa uma faixa fixa por 0,19 s e acerta uma vez. Causa 110% da Magia, ou 140% se IXA acertou, e atordoa por 0,45 s. Banco · Narukami · Descarga de Apoio (12 s). Narukami causa 70% da Magia e atordoa por 0,45 s.",
+  tg_eto:"Campo · Coruja de Um Olho · Ruptura Kakuja (10 s). Ergue um escudo de 22% dos próprios PV máximos e depois golpeia um setor à frente. O corte causa 145% do Ataque e aplica quatro pulsos de 10% do Ataque, a cada 0,60 s. Banco · Carapaça da Coruja (13 s). Ergue no aliado um escudo de 16% dos PV máximos de Eto. Em ambas as posições, prevalece o maior escudo.",
+
   singular_dio:'Arena: investida de 210% do Ataque que remove escudos, quatro socos de 25% e uma fenda de 80% da Magia. No banco, reduz o próximo golpe em 65% e lança um contrasselo de 135% da Magia.',
   singular_xeno:'Arena: um feixe de 215% da Magia e dois fragmentos de 55%. No banco, abre duas fendas com feixes de 85% da Magia cada.',
   singular_saitama:'Arena: soco de 190% do Ataque com eco de 130%. No banco, arma uma zona de defesa e dispara uma contraonda de 155% do Ataque.',
@@ -942,7 +981,7 @@ export function fighter(unit, coords=[55,50], leader=null, tactical=false, maste
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -1422,7 +1461,7 @@ const TRANSCENDENT_IDS=Object.values(CHARACTERS).filter(c=>c.tier===8).map(c=>c.
 function ballBoss(index,level,factor,raid){
   const b=WORLDS[index].boss,g=scale(level)*factor;
   const [hp,attack,defense,resistance]=b.base.map(v=>Math.round(v*g));
-  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:b.arenaKind==='ov_ainz'?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
+  return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:['ov_ainz','tg_eto'].includes(b.arenaKind)?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
     sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,attack,magic:attack,defense,resistance,x:60,y:50};
 }
 function transcendentBoss(slotIndex,level,factor){
@@ -1529,7 +1568,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:7,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:8,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 export function challenge(state,now){

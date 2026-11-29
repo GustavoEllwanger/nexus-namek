@@ -12,7 +12,7 @@ function xpAt(level){
   return low;
 }
 function campaign(worldIndex,tier,pickIndex=0){
-  const all=Object.values(CHARACTERS).filter(c=>c.tier===tier&&c.role!=='Suporte').map(c=>c.id);
+  const all=Object.values(CHARACTERS).filter(c=>c.tier===tier&&c.role!=='Suporte'&&c.universe!=='Tokyo Ghoul').map(c=>c.id);
   const pick=[all.slice(0,4),all.slice(4,8),all.slice(-4)][pickIndex];
   const state=fresh(start,31);
   state.unlocked=worldIndex;state.world=worldIndex;state.area=2;state.upgrades.sorte=4;

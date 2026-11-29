@@ -1,3 +1,4 @@
+import {TOKYO_KITS,singulars} from './mundo-15-kits.js';
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
@@ -275,6 +276,7 @@ export class Combate {
     if (!this.alive(actor) || !this.present(target)) return false;
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
+    if(TOKYO_KITS[type]||singulars[type])return this.castMundo15(actor,target,type,role);
     if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
@@ -627,6 +629,80 @@ export class Combate {
     }
   }
 
+  castMundo15(actor,target,type,role){
+    const kit=TOKYO_KITS[type]??singulars[type];
+    const bench=role==='reserva',carrier=bench?this.active(actor.side):actor;
+    if(!carrier||actor.skillReady>this.time)return false;
+    actor.skillReady=this.time+kit.cd[Number(bench)]*1000;
+    const sequence={hits:0,ixa:false};
+    const attack=(ratio,wait,options={})=>this.queueAvulsos({
+      actor,carrier,target,mundo15:{...options,ratio,sequence}
+    },wait);
+    switch(type){
+      case 'tg_touka':
+        if(bench)attack(.80,.32,{magic:true});
+        else for(let i=0;i<3;i++)attack(.36,.32+i*.1,{magic:true});
+        break;
+      case 'tg_rize':
+        attack(bench?.65:1.15,bench?.48:.65,{magic:true,area:true,stun:bench?500:750});
+        break;
+      case 'tg_juuzou':
+        attack(bench?.65:1.5,.30,{dot:['tg_suture',bench?.10:.12,.55,bench?2:3]});
+        break;
+      case 'tg_kaneki':
+        attack(bench?.75:.8,.28,{heal:.05});
+        if(!bench)attack(.8,.56,{heal:.05});
+        break;
+      case 'tg_arima':
+        if(!bench)attack(1.05,.3,{ixa:true});
+        attack(bench?.70:1.10,bench?.46:.76,{magic:true,area:true,stun:450,ixaBonus:!bench});
+        break;
+      case 'tg_eto': {
+        carrier.shield=Math.max(carrier.shield,actor.maxHp*(bench?.16:.22));
+        if(!bench)attack(1.45,.56,{area:true,dot:['tg_kakuja',.10,.60,4]});
+        break;
+      }
+      case 'oh_jotaro':
+        if(bench)attack(1.15,.28);
+        else {
+          applyStun(target,this.time+1000);
+          for(let i=0;i<6;i++)attack(.24,.28+i*.09);
+          attack(.60,1.26,{requiresHit:true});
+        }
+        break;
+      case 'oh_mori':
+        if(bench)attack(1.25,.31,{area:true});
+        else {
+          attack(.48,.25);
+          attack(.48,.49);
+          attack(1.40,.85,{area:true});
+        }
+        break;
+      case 'oh_aizen':
+        for(let i=0;i<(bench?2:4);i++)attack((bench?.48:.65)+i*.10,.52+i*.42,{magic:true,area:true});
+        break;
+    }
+    return true;
+  }
+
+  resolveMundo15({actor,carrier,target,mundo15:move}){
+    if(!this.present(target)||(move.requiresHit&&!move.sequence.hits))return;
+    const ratio=move.ratio+(move.ixaBonus&&move.sequence.ixa?.30:0);
+    const start=this.log.length;
+    this.hit(actor,target,{magic:!!move.magic,area:!!move.area,damage:actor[move.magic?'magic':'attack']*ratio});
+    if(!this.log.slice(start).some(e=>e.type==='dano'&&e.actor===actor.id&&e.target===target.id))return;
+    move.sequence.hits++;
+    if(move.ixa)move.sequence.ixa=true;
+    if(move.heal)this.heal(carrier,carrier.maxHp*move.heal*(actor.sustain??1));
+    if(!this.present(target))return;
+    if(move.stun)applyStun(target,Math.max(target.stunUntil??0,this.time+move.stun));
+    if(move.dot){
+      const [effect,ratio,seconds,left]=move.dot,period=seconds*1000;
+      (this.slayerDots??=new Map()).set(target.id+effect,{source:actor,target,damage:actor.attack*ratio,magic:false,period,left,at:this.time+period});
+      this.record('slayer_dot',actor,target,{effect,until:this.time+period*left});
+    }
+  }
+
   castAvulsos(actor,target,kit,role){
     const bench=role==='reserva',cfg=kit[bench?'bench':'main'];
     const carrier=bench?this.active(actor.side):actor;
@@ -661,7 +737,8 @@ export class Combate {
         const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
         if(amount>0)this.heal(carrier,amount);
       }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
-        this.resolveAvulsos(event);
+        if(event.mundo15)this.resolveMundo15(event);
+        else this.resolveAvulsos(event);
       }
     }
   }
@@ -766,6 +843,7 @@ export class Combate {
           if (!ally || !target || !this.alive(reserve) || reserve === ally || this.blocked(reserve) || reserve.nextAssist > this.time) continue;
           reserve.nextAssist = this.time + 7000;
           if (reserve.healer) this.heal(ally, reserve.healer);
+          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
