@@ -1,6 +1,8 @@
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
+// Teto de segurança para lutas que não devem acabar por tempo (chefes dos mundos): só evita laço infinito.
+const MAX_LIMIT = 600000;
 const SAMPLE_STEP = 100;
 const HP_EPSILON = 1e-8;
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -23,7 +25,7 @@ function applyStun(unit,until){
 
 export class Combate {
   constructor(rosters, { mode = 'duelo', limit = DEFAULT_LIMIT } = {}) {
-    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > DEFAULT_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
+    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > MAX_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
@@ -241,7 +243,23 @@ export class Combate {
 
   use(actor,target,type,role='principal',launch){
     const mark=this.log.length,time=this.time;
+    // Recrutas inimigos acima do nível 100 recebem sustain<1 (ver makeBattle): a cura e o escudo que
+    // a habilidade deles gera é reduzida. Sem isso, como o dano passa por
+    // 40/(40+defesa), o dano por golpe estagna e um recruta de cura ou escudo ficava imbatível.
+    const sustain=actor.side===1&&actor.sustain<1?actor.sustain:1;
+    const before=sustain<1?this.teams[actor.side].map(u=>[u.hp,u.shield]):null;
     const used=this.cast(actor,target,type,role,launch);
+    if(before){
+      this.teams[actor.side].forEach((u,i)=>{
+        const [hp,shield]=before[i];
+        if(hp>HP_EPSILON&&u.hp>hp)u.hp=hp+(u.hp-hp)*sustain;
+        if(u.shield>shield)u.shield=shield+(u.shield-shield)*sustain;
+      });
+      for(let i=mark;i<this.log.length;i++){
+        const event=this.log[i],unit=event.type==='cura'&&this.teams[actor.side].find(u=>u.id===event.actor);
+        if(unit)event.remaining=unit.hp;
+      }
+    }
     // O anúncio do especial entra antes dos efeitos dele no replay. Antes ele era registrado depois,
     // e um personagem que caía no contra-ataque ao próprio especial o "usava" já caído.
     if(used&&actor.skill)this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});

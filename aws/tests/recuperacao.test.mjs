@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+import worker from '../public/_worker.js';
+import {advance,applyGameAction,dexMastery,fresh} from '../public/game.js';
+import {openDatabase} from '../server/sqlite.js';
+
+const HOUR=3600000;
+
+test('o cache da maestria acompanha recrutas, vendas e novas descobertas',()=>{
+  const start=Date.UTC(2026,10,1);
+  const state=fresh(start,4242);
+  state.clock=start;state.nextAt=start;state.upgrades.sorte=6;
+  const same=()=>assert.deepEqual(dexMastery(state),dexMastery(structuredClone(state)));
+  same();
+  for(let hour=1;hour<=12;hour++){
+    advance(state,start+hour*HOUR);
+    same();
+    const spare=state.collection.find(unit=>!state.team.includes(unit.uid)&&!unit.locked);
+    if(spare){applyGameAction(state,{type:'sell',uid:spare.uid},start+hour*HOUR);same();}
+  }
+  state.dex={...state.dex,normal:[...state.dex.normal]};
+  state.dex.normal.pop();
+  same();
+});
+
+async function freePort(){
+  const server=createServer();
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const {port}=server.address();
+  await new Promise(resolve=>server.close(resolve));
+  return port;
+}
+
+function rewind(database,id,ms){
+  const db=new DatabaseSync(database);
+  const game=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').get(id).game);
+  for(const key of ['clock','nextAt','partyRecovery'])if(Number.isFinite(game[key]))game[key]-=ms;
+  if(game.awayWindow)game.awayWindow.start-=ms;
+  for(const uid in game.recovery??{})game.recovery[uid]-=ms;
+  if(game.pending){game.pending.start-=ms;game.pending.end-=ms;}
+  db.prepare('UPDATE nexus_players SET game=?,revision=revision+1 WHERE id=?').run(JSON.stringify(game),id);
+  db.close();
+}
+
+test('o servidor Node recupera 12 h offline em poucas requisições, com pausa curta',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'alca-recuperacao-'));
+  const database=join(dir,'alca.sqlite');
+  const port=await freePort(),origin='http://127.0.0.1:'+port;
+  const child=spawn(process.execPath,['server/index.js'],{
+    env:{...process.env,ALCA_HOST:'127.0.0.1',ALCA_PORT:String(port),ALCA_DB:database,ALCA_PUBLIC_URL:origin},stdio:'pipe'});
+  const closed=once(child,'exit');
+  try{
+    for(let i=0;i<100&&!(await fetch(origin+'/api/health').catch(()=>null));i++)
+      await new Promise(resolve=>setTimeout(resolve,30));
+    const post=(path,body,token)=>fetch(origin+path,{method:'POST',
+      headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}).then(r=>r.json());
+    const {token,player}=await post('/api/community/account',{name:'Volta Offline'});
+    rewind(database,player.id,12*HOUR);
+    let requests=0,encounters=0,previous=Infinity;
+    for(;;){
+      requests++;
+      const data=await post('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
+      assert.equal(data.error,undefined);
+      if(!data.catchingUp){encounters+=data.offline.total;break;}
+      assert.equal(data.retryIn,100,'o servidor Node pede só uma pausa curta entre lotes');
+      assert.ok(data.remaining<previous,'o tempo restante diminui a cada lote');
+      previous=data.remaining;
+      encounters+=data.processed;
+      assert.ok(requests<40,'lotes pequenos demais');
+    }
+    assert.ok(encounters>1000,`só ${encounters} encontros`);
+    assert.ok(requests<=15,`foram ${requests} requisições`);
+  }finally{
+    child.kill();await closed;
+    await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('sem orçamento de tempo (Cloudflare) os lotes e a pausa continuam como antes',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'alca-cloudflare-'));
+  const database=join(dir,'alca.sqlite');
+  const db=openDatabase(database);
+  try{
+    const call=(path,body,token)=>worker.fetch(new Request('http://127.0.0.1'+path,{method:'POST',
+      headers:{'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.5',...(token?{Authorization:'Bearer '+token}:{})},
+      body:JSON.stringify(body)}),{NEXUS_DB:db}).then(r=>r.json());
+    const {token,player}=await call('/api/community/account',{name:'Cloudflare'});
+    rewind(database,player.id,12*HOUR);
+    const data=await call('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
+    assert.equal(data.catchingUp,true);
+    assert.ok(data.processed<=18);
+    assert.equal(data.retryIn,undefined);
+  }finally{
+    db.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('com prazo curtíssimo cada lote ainda avança pelo menos um encontro',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'alca-prazo-'));
+  const database=join(dir,'alca.sqlite');
+  const db=openDatabase(database);
+  try{
+    const env={NEXUS_DB:db,RECOVERY_BUDGET_MS:'0.001'};
+    const call=(path,body,token)=>worker.fetch(new Request('http://127.0.0.1'+path,{method:'POST',
+      headers:{'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.6',...(token?{Authorization:'Bearer '+token}:{})},
+      body:JSON.stringify(body)}),env).then(r=>r.json());
+    const {token,player}=await call('/api/community/account',{name:'Prazo Curto'});
+    rewind(database,player.id,12*HOUR);
+    let previous=Infinity;
+    for(let i=0;i<5;i++){
+      const data=await call('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
+      assert.equal(data.catchingUp,true);
+      assert.ok(data.processed>=1,'o lote não pode ficar em zero');
+      assert.ok(data.remaining<previous,'o tempo restante precisa cair');
+      previous=data.remaining;
+    }
+  }finally{
+    db.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+});

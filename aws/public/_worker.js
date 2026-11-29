@@ -185,6 +185,8 @@ AV_KITS.av_atem={basic:{shot:'atem_carta',ratio:1,magic:true,range:50,speed:105,
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
+// Teto de segurança para lutas que não devem acabar por tempo (chefes dos mundos): só evita laço infinito.
+const MAX_LIMIT = 600000;
 const SAMPLE_STEP = 100;
 const HP_EPSILON = 1e-8;
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -207,7 +209,7 @@ function applyStun(unit,until){
 
 class Combate {
   constructor(rosters, { mode = 'duelo', limit = DEFAULT_LIMIT } = {}) {
-    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > DEFAULT_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
+    if (!['duelo', 'equipe'].includes(mode) || !Number.isInteger(limit) || limit < SAMPLE_STEP || limit > MAX_LIMIT || rosters.length !== 2 || rosters.some(team => !team.length || team.length > 4)) {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
@@ -425,7 +427,23 @@ class Combate {
 
   use(actor,target,type,role='principal',launch){
     const mark=this.log.length,time=this.time;
+    // Recrutas inimigos acima do nível 100 recebem sustain<1 (ver makeBattle): a cura e o escudo que
+    // a habilidade deles gera é reduzida. Sem isso, como o dano passa por
+    // 40/(40+defesa), o dano por golpe estagna e um recruta de cura ou escudo ficava imbatível.
+    const sustain=actor.side===1&&actor.sustain<1?actor.sustain:1;
+    const before=sustain<1?this.teams[actor.side].map(u=>[u.hp,u.shield]):null;
     const used=this.cast(actor,target,type,role,launch);
+    if(before){
+      this.teams[actor.side].forEach((u,i)=>{
+        const [hp,shield]=before[i];
+        if(hp>HP_EPSILON&&u.hp>hp)u.hp=hp+(u.hp-hp)*sustain;
+        if(u.shield>shield)u.shield=shield+(u.shield-shield)*sustain;
+      });
+      for(let i=mark;i<this.log.length;i++){
+        const event=this.log[i],unit=event.type==='cura'&&this.teams[actor.side].find(u=>u.id===event.actor);
+        if(unit)event.remaining=unit.hp;
+      }
+    }
     // O anúncio do especial entra antes dos efeitos dele no replay. Antes ele era registrado depois,
     // e um personagem que caía no contra-ataque ao próprio especial o "usava" já caído.
     if(used&&actor.skill)this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
@@ -4465,7 +4483,7 @@ const WORLDS = [
       {name:"Distrito do Graal",enemy:"Rider",color:"Roxo",levels:[127,130],unlock:127,base:[295,29,15,15],description:"Vença 135 encontros para liberar Gilgamesh."}
     ],
     elite:{name:"Archer",level:129,base:[445,35,16,16],color:"Preto"},
-    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[710,42,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
+    boss:{name:"Gilgamesh · Guardião do Graal",level:132,base:[604,36,22,20],kind:"fate_gilgamesh",arenaKind:"fate_gilgamesh",skill:"Gate of Babylon",color:"Dourado"}
   },
   {
     name:"Anfiteatro de Nazarick", universe:"Overlord", art:"14-anfiteatro-de-nazarick",
@@ -4475,7 +4493,7 @@ const WORLDS = [
       {name:"Arena de Nazarick",enemy:"Shalltear Bloodfallen",color:"Vermelho",levels:[137,140],unlock:137,base:[321,32,16,16],description:"Vença 145 encontros para liberar Ainz."}
     ],
     elite:{name:"Demiurge",level:139,base:[476,38,17,17],color:"Laranja"},
-    boss:{name:"Ainz Ooal Gown",level:142,base:[745,45,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
+    boss:{name:"Ainz Ooal Gown",level:142,base:[723,44,23,21],kind:"ov_ainz",arenaKind:"ov_ainz",skill:"Fallen Down",color:"Preto"}
   },
 ];
 const worldOf = state=>WORLDS[state.world??0];
@@ -5137,8 +5155,19 @@ function awakenCost(unit){
   };
 }
 
+// O bônus de maestria depende só do índice de descobertas, que cresce por inclusão. makeBattle o
+// pedia a cada luta e ele custava cerca de 80% do encontro; agora é recalculado quando o índice muda.
+const masteryCache=new WeakMap();
 function dexMastery(state){
   if(!state)return {charTiers:0,shinyTiers:0,allBonus:0,offenseBonus:0,goldBonus:0,completedUniverses:[],universes:[]};
+  const key=state.collection.length+'/'+(state.dex?.normal?.length??0)+'/'+(state.dex?.shiny?.length??0);
+  const cached=masteryCache.get(state);
+  if(cached?.key===key&&cached.dex===state.dex&&cached.collection===state.collection)return cached.value;
+  const value=computeDexMastery(state);
+  masteryCache.set(state,{key,dex:state.dex,collection:state.collection,value});
+  return value;
+}
+function computeDexMastery(state){
   const {characters,totals}=dexSummary(state);
   const byUni=new Map();
   for(const c of characters){
@@ -5377,6 +5406,7 @@ const enemyBonuses = [
   {hp:4.2, damage:2.04, bossHp:6.55, bossDamage:2.79},
 ];
 
+const BOSS_FIGHT_LIMIT=600000;
 function makeBattle(state,start,boss=false,towerFloor=0){
   const random=rng(state.seed,state.index++);
   const encounterWorld=towerFloor?(towerFloor-1)%WORLDS.length:state.world??0;
@@ -5398,11 +5428,15 @@ function makeBattle(state,start,boss=false,towerFloor=0){
   const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
   const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
-  const enemy = candidate ? {...baseEnemy,name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
+  // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
+  // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
+  const enemy = candidate ? {...baseEnemy,...(grow>scale(100)?{sustain:(scale(100)/grow)**2}:{}),name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
   const damageBoost=boss?1.30:elite?1.45:1.55;
   enemy.attack=Math.round(enemy.attack*damageBoost);
   enemy.magic=Math.round(enemy.magic*damageBoost);
-  const result=new Combate([team,[enemy]],{mode:'equipe'}).run();
+  // Chefes do mundo lutam até a eliminação ou o teto de segurança de 10 minutos.
+  const worldBoss=boss&&!towerFloor;
+  const result=new Combate([team,[enemy]],{mode:'equipe',...(worldBoss?{limit:BOSS_FIGHT_LIMIT}:{})}).run();
   const simulatedTime=result.seconds*1000;
   const duration=Math.max(1200,Math.min(boss?16000:6000,simulatedTime/(boss?2:4)));
   const reserveShare=upgradeValue(state,'xp')/100;
@@ -5490,7 +5524,9 @@ function saleMatches(saved,unit,collection){
 }
 
 function battleRewards(battle){
-  const won=battle.result.winner===0&&battle.result.reason==='eliminação';
+  const {winner,reason,seconds}=battle.result;
+  const worldBossTimedOut=battle.boss&&!battle.towerFloor&&reason==='limite'&&seconds===BOSS_FIGHT_LIMIT/1000;
+  const won=winner===0&&(reason==='eliminação'||worldBossTimedOut);
   const xp=won?Math.round((12+2.5*battle.level+.09*battle.level**2)*(battle.boss?3:battle.elite?2:1)*(1+(battle.xpBonus??0))):0;
   const gold=won?(battle.goldReward??Math.round((6+2*battle.level)*(battle.boss?8:(battle.elite?2:1)*(1+(battle.goldBonus??0))))):0;
   return {won,gold,xp};
@@ -5577,7 +5613,10 @@ function advance(state,now,budget=null,encounterLimit=Infinity){
   const entries=[];
   function canStart(at){
     if(!budget)return true;
-    if(budget.remaining>0){budget.remaining--;return true;}
+    // Prazo em tempo real (servidor Node). No Cloudflare o relógio não avança durante a CPU e vale só a contagem.
+    // O primeiro encontro de cada lote sempre entra: sem isso, um prazo curto deixava o lote em zero para sempre.
+    const late=budget.started>0&&Number.isFinite(budget.deadline)&&performance.now()>=budget.deadline;
+    if(budget.remaining>0&&!late){budget.remaining--;budget.started=(budget.started??0)+1;return true;}
     budget.exhausted=true;
     state.clock=at;
     return false;
@@ -5920,7 +5959,8 @@ const PRESET_COORDS={
   proteger:[[72,50],[46,42],[46,58],[58,24]],
 };
 function applyFormationPreset(state, preset='padrao'){
-  const coords=PRESET_COORDS[preset];
+  // Só presets próprios: "__proto__" ou "constructor" vindos de uma ação forjada derrubavam a requisição.
+  const coords=Object.hasOwn(PRESET_COORDS,preset)?PRESET_COORDS[preset]:null;
   if(!coords||!state.team.length)return false;
   const ordered=state.team.slice().sort((a,b)=>{
     const ca=CHARACTERS[state.collection.find(u=>u.uid===a).id];
@@ -6092,6 +6132,49 @@ function duplicateSellCandidates(state,{includeCommonTraits=false}={}){
   return candidates;
 }
 
+// Venda por raridade: o jogador escolhe as raridades e as proteções; o servidor refaz a lista com as
+// mesmas regras. Titulares, cópias trancadas, despertadas (★) e salvas em presets nunca entram.
+function raritySaleSettings(input={}){
+  const tiers=[...new Set((Array.isArray(input.tiers)?input.tiers:[]).filter(t=>Number.isInteger(t)&&t>=1&&t<=TIERS.length))].sort((a,b)=>a-b);
+  const minTraitTier=Number.isInteger(input.minTraitTier)&&input.minTraitTier>=1&&input.minTraitTier<=TIERS.length+1?input.minTraitTier:1;
+  return {tiers,keepBest:input.keepBest!==false,keepShiny:input.keepShiny!==false,minTraitTier};
+}
+function raritySellCandidates(state,input={},upTo=Infinity){
+  const rules=raritySaleSettings(input);
+  if(!rules.tiers.length)return [];
+  const tiers=new Set(rules.tiers);
+  const guarded=new Set(state.team);
+  for(const preset of Object.values(state.presets??{}))for(const uid of Array.isArray(preset?.team)?preset.team:[])guarded.add(uid);
+  const best=new Set();
+  if(rules.keepBest){
+    const top=new Map();
+    for(const unit of state.collection){
+      const key=unit.id+(unit.shiny?':shiny':'');
+      const held=top.get(key);
+      // Mesmo critério da venda de duplicatas: maior força no nível máximo, depois mais XP, depois o menor serial.
+      if(!held||(projectedPower(unit)-projectedPower(held)||unit.xp-held.xp||held.serial-unit.serial)>0)top.set(key,unit);
+    }
+    for(const unit of top.values())best.add(unit.uid);
+  }
+  return state.collection.filter(unit=>{
+    const card=CHARACTERS[unit.id];
+    if(!card||!tiers.has(card.tier))return false;
+    const caught=/^catch-(\d+)$/.exec(unit.uid);
+    if(caught&&Number(caught[1])>upTo)return false;
+    if(guarded.has(unit.uid)||unit.locked||(unit.stars??0)>0||best.has(unit.uid))return false;
+    if(rules.keepShiny&&unit.shiny)return false;
+    const traitTier=Math.max(0,...allTraits(unit).map(name=>traitTierOf(TRAITS.find(t=>t.name===name))));
+    return traitTier<rules.minTraitTier;
+  });
+}
+function raritySaleSnapshot(units){
+  return JSON.stringify(units.map(unit=>unit.uid).sort());
+}
+function raritySaleValue(units){
+  let gold=0,essence=0;
+  for(const unit of units){const tier=CHARACTERS[unit.id].tier;gold+=SALE_PRICES[tier-1]??0;if(tier>=5)essence+=tier-4;}
+  return {gold,essence};
+}
 function sellUnit(state, uid){
   if(!canSellUnit(state,uid))return false;
   hydrateAwayRecruits(state);
@@ -6199,7 +6282,7 @@ function applySuggestedFormation(state,action,now){
   return true;
 }
 
-function applyGameAction(state,action,now){
+function applyGameAction(state,action,now,confirmedSale=null){
   switch(action?.type){
     case 'lock': return toggleLock(state,action.uid,action.locked);
     case 'awaken': return awakenUnit(state,action);
@@ -6251,6 +6334,15 @@ function applyGameAction(state,action,now){
       const ids=new Set(action.uids);
       if(ids.size!==action.uids.length||[...ids].some(uid=>!eligible.has(uid)))return false;
       for(const uid of ids)sellUnit(state,uid);
+      return true;
+    }
+    case 'sellRarity': {
+      // A lista é refeita aqui; só vende se bater com o que o jogador viu (quantidade e ouro).
+      if(!Number.isInteger(action.upTo)||!Number.isInteger(action.expectedCount)||!Number.isInteger(action.expectedGold))return false;
+      const units=raritySellCandidates(state,action,action.upTo);
+      if(!units.length||raritySaleSnapshot(units)!==confirmedSale||units.length!==action.expectedCount||raritySaleValue(units).gold!==action.expectedGold)return false;
+      if(units.length>=state.collection.length)return false;
+      for(const unit of units)sellUnit(state,unit.uid);
       return true;
     }
     case 'arenaShop': {
@@ -6358,16 +6450,16 @@ function applyGameAction(state,action,now){
     default: return false;
   }
 }
-return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
+return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,raritySellCandidates,raritySaleSnapshot,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
 })();
-const {advance,advanceWithPresence,applyGameAction,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims} =game;
+const {advance,advanceWithPresence,applyGameAction,raritySellCandidates,raritySaleSnapshot,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims,AFK_ENCOUNTER_LIMIT} =game;
 const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,canEquipBackground,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
 
 class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-68';
+const BUILD='nexus-namek-69';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -6450,7 +6542,22 @@ const schemas=[
   END`
 ];
 const initialized=new WeakSet();
-const SCHEMA_VERSION=5;
+const SCHEMA_VERSION=6;
+// Só presentes de contas com uso real rendem fichas de trait. Antes, contas descartáveis (só um
+// nome, em janelas anônimas) davam 3 fichas por dia à conta principal. O critério usa o tempo de
+// jogo ativo (play_ms só cresce com a aba visível, não com a recuperação offline) e a idade da conta,
+// e é decidido no envio: a coluna token guarda se aquele presente rende ficha.
+const GIFT_TOKEN_MIN_AGE=3*86400000,GIFT_TOKEN_MIN_PLAY=2*3600000;
+// A coluna só é criada se ainda não existir: reimportar ou restaurar um banco já migrado não falha.
+const giftTokenSchema=hasTokenColumn=>[
+  ...(hasTokenColumn?[]:['ALTER TABLE nexus_gifts ADD COLUMN token INTEGER NOT NULL DEFAULT 0']),
+  'DROP TRIGGER IF EXISTS nexus_token_credit',
+  `CREATE TRIGGER nexus_token_credit AFTER INSERT ON nexus_gifts
+   WHEN NEW.token=1 AND (SELECT count(*) FROM nexus_gifts WHERE recipient=NEW.recipient AND day=NEW.day AND token=1)<=3 BEGIN
+    UPDATE nexus_players SET game=json_set(game,'$.traitItems',coalesce(json_extract(game,'$.traitItems'),0)+1)
+    WHERE id=NEW.recipient;
+   END`
+];
 const discoverySchema=[
   'CREATE TABLE IF NOT EXISTS nexus_discoveries(tier INTEGER PRIMARY KEY)',
   `CREATE TRIGGER IF NOT EXISTS nexus_singular_discovery AFTER UPDATE OF game ON nexus_players
@@ -6469,7 +6576,8 @@ async function initialize(db){
   }
   if(!schema||schema.version<SCHEMA_VERSION){
     const previous=(schema?.version??0)<3?[...schemas,...serialSchema('nexus_players',true)]:[];
-    const migration=[...previous,...discoverySchema,
+    const giftColumns=(await db.prepare("SELECT name FROM pragma_table_info('nexus_gifts')").all()).results??[];
+    const migration=[...previous,...discoverySchema,...giftTokenSchema(giftColumns.some(column=>column.name==='token')),
       'DROP TRIGGER IF EXISTS nexus_issue_0',
       'DROP TRIGGER IF EXISTS nexus_issue_1',
       'CREATE TABLE IF NOT EXISTS nexus_schema_version(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)',
@@ -6496,11 +6604,32 @@ function rankedUnits(collection,mastery=null){
   const top=units.sort((a,b)=>b.power-a.power||rarity(a,b)).slice(0,4);
   return [top.reduce((sum,u)=>sum+u.power,0),JSON.stringify(top),JSON.stringify(rare)];
 }
+// O limite de cadastros por hora vale por rede. Um cliente IPv6 recebe um bloco /64 inteiro e
+// trocava de endereço a cada cadastro; agora o bloco conta como um só endereço.
+export function registrationNetwork(ip){
+  if(!ip.includes(':'))return ip;
+  if(ip.includes('.')){
+    const tail=ip.slice(ip.lastIndexOf(':')+1).split('.').map(Number);
+    if(tail.length===4&&tail.every(n=>Number.isInteger(n)&&n>=0&&n<=255)){
+      ip=ip.slice(0,ip.lastIndexOf(':')+1)+((tail[0]<<8)|tail[1]).toString(16)+':'+((tail[2]<<8)|tail[3]).toString(16);
+    }
+  }
+  const [head]=ip.split('%');
+  const parts=head.split('::');
+  const left=parts[0]?parts[0].split(':'):[];
+  const right=parts.length>1&&parts[1]?parts[1].split(':'):[];
+  const groups=[...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right];
+  const nums=groups.map(g=>parseInt(g,16));
+  if(nums.length===8&&nums.slice(0,5).every(n=>n===0)&&nums[5]===0xffff){
+    return [nums[6]>>8,nums[6]&255,nums[7]>>8,nums[7]&255].join('.');
+  }
+  return nums.slice(0,4).map(n=>n.toString(16)).join(':')+'::/64';
+}
 async function register(db,input,request){
   const name=typeof input.name==='string'?input.name.normalize('NFC').trim().replace(/\s+/gu,' '):'';
   if(!/^[\p{L}\p{N} _.-]{2,24}$/u.test(name))reject(400,'Use de 2 a 24 letras ou números no nome.');
   const now=Date.now();
-  const regKey=await hash(Math.floor(now/3600000)+'/'+(request.headers.get('CF-Connecting-IP')??'local'));
+  const regKey=await hash(Math.floor(now/3600000)+'/'+registrationNetwork(request.headers.get('CF-Connecting-IP')??'local'));
   const token=makeToken();
   const state=fresh(now,hex(random(32)));
   const tokenHash=await hash(token);
@@ -6613,14 +6742,27 @@ function recoveryBatchSize(state,now,conservative,configured){
   const size=state.collection.length;
   return size<=250?18:size<=750?12:6;
 }
-async function sync(db,id,body,recoveryBatch){
+// No servidor Node, cada requisição da recuperação processa encontros até gastar budgetMs de CPU,
+// em vez de 6 a 18 fixos. Assim nenhuma requisição trava o servidor por mais que isso, e a
+// recuperação de 12 h cabe em poucas requisições.
+function recoveryDeadline(state,now,conservative,budgetMs){
+  const ms=Number(budgetMs);
+  if(conservative||now-state.clock<=30000||!Number.isFinite(ms)||ms<=0)return null;
+  return performance.now()+Math.min(ms,1000);
+}
+async function sync(db,id,body,recoveryBatch,recoveryBudgetMs){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
   const previousCollection=JSON.stringify(state.collection);
   const previousDex=JSON.stringify(state.dex),previousTower=state.towerCleared??0;
   const age=body.observationAge===undefined&&body.visible===true?0:body.observationAge;
   const seen=Number.isFinite(age)&&age>=0&&age<=MAX_OBSERVATION_AGE?now-age:null;
-  const budget={remaining:recoveryBatchSize(state,now,body.conservativeRecovery===true,recoveryBatch),exhausted:false};
+  const conservative=body.conservativeRecovery===true;
+  const deadline=recoveryDeadline(state,now,conservative,recoveryBudgetMs);
+  const configured=Number(recoveryBatch);
+  const budget=deadline===null
+    ?{remaining:recoveryBatchSize(state,now,conservative,recoveryBatch),exhausted:false}
+    :{remaining:Number.isInteger(configured)&&configured>0?configured:AFK_ENCOUNTER_LIMIT,deadline,exhausted:false};
   const entries=advanceWithPresence(state,now,seen,budget);
   const partial=budget.exhausted;
   if(partial&&body.checkpoints!==true)
@@ -6629,14 +6771,19 @@ async function sync(db,id,body,recoveryBatch){
   const finished=previous&&last?.end===previous.end?{battle:previous,entry:last}:null;
   if(!partial&&body.action?.type==='autoFormation'&&!Array.isArray(body.action.team))
     reject(409,'Atualize a página para usar a formação automática.','CLIENT_UPDATE_REQUIRED');
-  const changed=!partial&&applyGameAction(state,body.action,now);
+  let confirmedSale=null;
+  if(!partial&&body.action?.type==='sellRarity'&&/^[a-f0-9]{64}$/.test(body.action.expectedSale??'')){
+    const snapshot=raritySaleSnapshot(raritySellCandidates(state,body.action,body.action.upTo));
+    if(await hash(snapshot)===body.action.expectedSale)confirmedSale=snapshot;
+  }
+  const changed=!partial&&applyGameAction(state,body.action,now,confirmedSale);
   if(changed&&body.action.type==='raid'&&state.ballRun?.damage>0)
     state.ballRun.worldBossWeek=weeklyCycle(now).week;
   if(changed)entries.push(...advance(state,now));
   const units=entries.map(e=>e.recruit||e.sold).filter(Boolean);
   delete state.issuance;
   const delta=now-(row.last_seen??now);
-  const played=!partial&&!state.recoveringOffline&&delta>0&&delta<=30000?delta:0;
+  const played=!partial&&!state.recoveringOffline&&seen!==null&&body.visible===true&&delta>0&&delta<=30000?delta:0;
   const lastSeen=partial?row.last_seen:body.visible===true?now:null;
   const ranksChanged=state.ranksStale||JSON.stringify(state.collection)!==previousCollection||JSON.stringify(state.dex)!==previousDex;
   if(partial){
@@ -6662,7 +6809,9 @@ async function sync(db,id,body,recoveryBatch){
   if(refreshRanks||changed||(state.towerCleared??0)!==previousTower)invalidateRankings(db);
   if(partial){
     const awayLimit=(state.awayWindow?.start??state.clock)+12*3600000;
-    return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock)};
+    return {catchingUp:true,processed:entries.length,remaining:Math.max(1,Math.min(now,awayLimit)-state.clock),
+      // Pausa curta entre lotes: mantém a recuperação abaixo de 10 requisições por segundo por conta.
+      ...(deadline===null?{}:{retryIn:100})};
   }
   delete state.seed;
   return {state,changed,finished,now,player:publicPlayer(row),entries:entries.slice(-25),
@@ -6913,9 +7062,11 @@ async function reply(db,id,body){
 async function gift(db,id,recipient){
   if(typeof recipient!=='string')reject(400,'Escolha um amigo.');
   const now=Date.now(),ids=pair(id,recipient);
-  const result=await db.prepare(`INSERT OR IGNORE INTO nexus_gifts(sender,recipient,day,gold,sent_at)
-    SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1)`)
-    .bind(id,recipient,dailyCycle(now).day,GIFT_GOLD,now,...ids).run();
+  const result=await db.prepare(`INSERT OR IGNORE INTO nexus_gifts(sender,recipient,day,gold,sent_at,token)
+    SELECT ?,?,?,?,?,coalesce((SELECT coalesce(json_extract(p.game,'$.created'),0)<=?-${GIFT_TOKEN_MIN_AGE}
+      AND p.play_ms>=${GIFT_TOKEN_MIN_PLAY} FROM nexus_players p WHERE p.id=?),0)
+    WHERE EXISTS(SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1)`)
+    .bind(id,recipient,dailyCycle(now).day,GIFT_GOLD,now,now,id,...ids).run();
   if(!result.meta.changes){
     if(!await db.prepare('SELECT 1 FROM nexus_friends WHERE a=? AND b=? AND accepted=1').bind(...ids).first())reject(403,'Presentes são exclusivos para amigos confirmados.');
     reject(409,'Você já enviou um presente a esse amigo neste ciclo.');
@@ -6975,6 +7126,8 @@ export default {
 
       if(post&&path==='/api/community/account')return json(await register(db,await readBody(request),request),201);
       const id=await authenticate(db,request);
+      const wait=env.takeAccountRequest?.(id);
+      if(wait)return json({error:'Muitas requisições em pouco tempo. Aguarde alguns segundos.',code:'RATE_LIMITED'},429,{'Retry-After':String(wait)});
       const body=post?await readBody(request,path==='/api/community/profile'?PROFILE_BODY_LIMIT:8192):null;
       if(request.method==='GET'){
         if(path==='/api/community/profile')return json(await profile(db,id));
@@ -6999,7 +7152,7 @@ export default {
         if(path==='/api/community/arena-season-claim')return json(await claimArenaSeason(db,id));
         if(path==='/api/community/world-boss/claim')return json(await claimWorldBoss(db,id));
         if(path==='/api/community/ranked')return json(await rankedMatch(db,id,body));
-        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH));
+        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS));
         if(path==='/api/community/profile'){
           let patch;
           const owner=await db.prepare('SELECT code FROM nexus_players WHERE id=?').bind(id).first();

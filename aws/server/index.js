@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import worker from '../public/_worker.js';
 import {openDatabase} from './sqlite.js';
+import {clientKey,createRateLimiter} from './rate-limit.js';
 
 const source=dirname(fileURLToPath(import.meta.url));
 const publicDir=resolve(source,'../public');
@@ -21,6 +22,8 @@ if(databasePath===publicDir||databasePath.startsWith(publicDir+sep))throw Error(
 const db=openDatabase(databasePath);
 const env={NEXUS_DB:db,
   RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,
+  // Milissegundos de simulação por requisição na recuperação offline (padrão 50).
+  RECOVERY_BUDGET_MS:process.env.ALCA_RECOVERY_MS||'50',
   GOOGLE_CLIENT_ID:process.env.GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET:process.env.GOOGLE_CLIENT_SECRET,
   DISCORD_CLIENT_ID:process.env.DISCORD_CLIENT_ID,
@@ -41,6 +44,14 @@ const types={
   '.webp':'image/webp',
 };
 const bodyLimit=100*1024;
+// Limites da API por segundo, com rajada. Um navegador normal fica bem abaixo deles; um script no
+// console mandava mais de mil requisições por segundo, e cada uma regravava a campanha inteira.
+const limitNumber=(name,fallback)=>{const value=Number(process.env[name]);return Number.isFinite(value)&&value>0?value:fallback;};
+const accountLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_ACCOUNT',10),burst:limitNumber('ALCA_RATE_ACCOUNT_BURST',30)});
+// O teto por IP é folgado: escolas, lan houses e CGNAT de operadora põem muitos jogadores num mesmo IPv4,
+// e cada recuperação offline faz várias requisições seguidas. Ele só barra inundações com muitas contas.
+const ipLimiter=createRateLimiter({rate:limitNumber('ALCA_RATE_IP',100),burst:limitNumber('ALCA_RATE_IP_BURST',600)});
+setInterval(()=>{accountLimiter.sweep();ipLimiter.sweep();},60000).unref();
 
 function respond(res,status,message){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -53,10 +64,16 @@ async function api(req,res,url){
   const socketIP=req.socket.remoteAddress;
   const proxyIP=req.headers['x-alca-client-ip'];
   const loopback=socketIP==='127.0.0.1'||socketIP==='::1'||socketIP==='::ffff:127.0.0.1';
-  if(process.env.ALCA_TRUST_PROXY==='1'&&loopback&&typeof proxyIP==='string'&&isIP(proxyIP)){
-    headers.set('CF-Connecting-IP',proxyIP);
-  }else{
-    headers.set('CF-Connecting-IP',socketIP||'local');
+  const clientIP=process.env.ALCA_TRUST_PROXY==='1'&&loopback&&typeof proxyIP==='string'&&isIP(proxyIP)?proxyIP:socketIP||'local';
+  headers.set('CF-Connecting-IP',clientIP);
+  if(url.pathname!=='/api/health'){
+    const wait=ipLimiter.take(clientKey(clientIP));
+    if(wait){
+      req.resume();
+      res.writeHead(429,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Retry-After':String(wait)});
+      res.end(JSON.stringify({error:'Muitas requisições em pouco tempo. Aguarde alguns segundos.',code:'RATE_LIMITED'}));
+      return;
+    }
   }
   headers.delete('x-alca-client-ip');
   headers.delete('cf-ray');
@@ -72,7 +89,7 @@ async function api(req,res,url){
     }
     body=Buffer.concat(chunks,size);
   }
-  const response=await worker.fetch(new Request(url,{method,headers,body}),env);
+  const response=await worker.fetch(new Request(url,{method,headers,body}),{...env,takeAccountRequest:accountLimiter.take});
   for(const [name,value] of response.headers)if(name!=='set-cookie')res.setHeader(name,value);
   const cookies=response.headers.getSetCookie();
   if(cookies.length)res.setHeader('Set-Cookie',cookies);

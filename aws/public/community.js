@@ -124,7 +124,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     const current=generation;
     const observedAt=Number.isFinite(body.observationAge)?Date.now()-body.observationAge:null;
     const run=async()=>{
-      let processed=0;
+      let processed=0,total=0;
       while(current===generation){
         const data=await request('/game',{...body,checkpoints:true,visible:!document.hidden,
           conservativeRecovery:Date.now()<conservativeRecoveryUntil,
@@ -132,11 +132,15 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
         if(current!==generation)return null;
         if(!data.catchingUp)return data;
         if(Number.isFinite(data.processed))processed+=data.processed;
+        if(Number.isFinite(data.remaining))total=Math.max(total,data.remaining);
+        const percent=total?Math.min(99,Math.floor(100*(1-data.remaining/total))):0;
         const message=document.querySelector('#account-message');
         if(message)message.textContent=processed
-          ?'Recuperando progresso offline… '+number.format(processed)+' encontros processados.'
+          ?'Recuperando progresso offline… '+(percent?percent+'% · ':'')+number.format(processed)+' encontros processados.'
           :'Recuperando progresso offline…';
-        await new Promise(resolve=>setTimeout(resolve,150+Math.random()*200));
+        // O servidor Node indica a pausa (retryIn); no Cloudflare mantém a pausa antiga entre lotes.
+        const pause=Number.isFinite(data.retryIn)?data.retryIn:150+Math.random()*200;
+        if(pause>0)await new Promise(resolve=>setTimeout(resolve,pause));
       }
       return null;
     };
@@ -229,7 +233,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     body.innerHTML=`<div class="community-toolbar"><nav class="community-tabs" aria-label="Comunidade">
       ${[['rarity','Raridade'],['power','Força'],['raid','Raid'],['tower','Torre'],['arena','Arena'],['friends','Amigos']].map(([id,label])=>`<button class="ghost" data-community-tab="${id}" aria-pressed="${id===section}">${label}</button>`).join('')}</nav>
       <div class="friend-actions">${authButtons('Vincular')} <button class="ghost" data-refresh>Atualizar</button><button class="ghost" data-my-profile>Meu perfil</button></div></div>
-      <p class="caption community-help">${section==='arena'?'Top 30 por pontos acumulados em duelos ranqueados.':section==='rarity'?'Capturas registradas por chance entre recrutáveis. As capturas pelo cálculo antigo aparecem na ficha do jogador.':section==='power'?'Soma dos atributos dos quatro personagens mais fortes do inventário, com Shiny e Traits.':section==='raid'?'Maior dano contra o chefe do ciclo atual.':section==='tower'?'Maior andar conquistado.':'Um presente de '+number.format(friends?.giftGold??GIFT_GOLD)+' ouro por amigo. Os três primeiros presentes recebidos no ciclo também dão um token de reroll cada. Reset às 12h, horário de Brasília.'}</p>
+      <p class="caption community-help">${section==='arena'?'Top 30 por pontos acumulados em duelos ranqueados.':section==='rarity'?'Capturas registradas por chance entre recrutáveis. As capturas pelo cálculo antigo aparecem na ficha do jogador.':section==='power'?'Soma dos atributos dos quatro personagens mais fortes do inventário, com Shiny e Traits.':section==='raid'?'Maior dano contra o chefe do ciclo atual.':section==='tower'?'Maior andar conquistado.':'Um presente de '+number.format(friends?.giftGold??GIFT_GOLD)+' ouro por amigo. Os três primeiros presentes recebidos no ciclo de amigos com pelo menos 3 dias de conta e 2 horas de jogo também dão um token de reroll cada. Reset às 12h, horário de Brasília.'}</p>
       ${section==='friends'?'<p class="daily-clock">Próximo reset <strong data-reset-clock>—</strong></p>'+friendList():rankArt()}`;
     tick();
   }

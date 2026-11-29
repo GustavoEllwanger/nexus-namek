@@ -3,7 +3,7 @@ import {unitLabel} from './unit-label.js';
 import * as rebalanceDuel from './duel-v5.js';
 import {affinity} from "./engine.js";
 import {ARENA_SHOP,GOLD_SHOP,weeklyCycle,arenaLeague} from './community-rules.js';
-import {MAX_LEVEL,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
+import {raritySellCandidates,raritySaleSnapshot,raritySaleValue,MAX_LEVEL,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
 import * as previousDuel from './duel-v2.js';
 import * as build57Duel from './duel-v4.js';
 import * as frozenDuel from './duel-v3.js';
@@ -52,6 +52,8 @@ const ONLINE_SYNC_MIN_MS=8000;
 const ONLINE_HEARTBEAT_MS=24000+Math.random()*1000;
 const ONLINE_RECOVERY_SYNC_MIN_MS=1500;
 let lastOnlineSyncAt=-Infinity;
+// Fim da última luta aplicada no navegador, antes da confirmação do servidor.
+const locallySettledEnds=new Set();
 let publicUnit=null, profileUid=null, profileOpener=null, profileContent='';
 let serverOffset=0;
 const gameNow=()=>Date.now()+serverOffset;
@@ -212,6 +214,7 @@ function finishTowerPlayback(){
   if(fightContext!=='tower'||liveTowerSequence===null||viewingRun?.sequence!==liveTowerSequence)return;
   if(viewingRun.result!=='Vitória'||duel.result!=='Vitória'){
     loginRequired=false;
+  locallySettledEnds.clear();
   const restoreForm=$('#account-restore');
   restoreForm.reset();restoreForm.hidden=true;
   autoTower=false;liveTowerSequence=null;
@@ -544,9 +547,27 @@ function showAway(){
   }
   if(!dialog.open)dialog.showModal();
 }
+// No modo online, o servidor já resolve a luta ao criá-la (state.pending.result), e a apuração não usa sorteio.
+// Para não deixar o jogador em "Resultado no próximo sincronismo" durante toda a espera entre encontros, o
+// navegador aplica o resultado assim que a luta termina. A sincronização continua agrupada com o início da
+// próxima luta e traz o estado oficial; o aviso de recruta espera por ela para mostrar o serial global.
+function settleLocally(now){
+  const battle=state.pending;
+  if(!community?.ready()||busy||!battle||battle.end>now||battle.boss||battle.towerFloor||state.towerQueued)return;
+  const entries=advance(state,battle.end,null,1);
+  if(!entries.length)return;
+  // Uma sincronização que ainda trazia a mesma luta é reaplicada sem repetir avisos.
+  const repeated=locallySettledEnds.has(battle.end);
+  if(!entries[0].recruit)locallySettledEnds.add(battle.end);
+  if(!repeated){
+    finishedBattle={battle,entry:entries[0]};
+    if(!entries[0].recruit)receive(entries,false);
+  }
+  if(!drag)renderPanel();
+}
 let loginRequired=false;
 function connecting(){return community?.active()&&(!community.ready()||loginRequired);}
-function transaction(action,offline=false){
+function transaction(action,offline=false,confirmedSale=null){
   const generation=community?.generation();
   if(loginRequired||(action&&connecting()))return Promise.resolve(false);
   if(!action&&queuedSync&&queuedSync.generation===generation)return queuedSync.promise;
@@ -561,7 +582,7 @@ function transaction(action,offline=false){
     const entries=advanceWithPresence(state,now,lastObservation);
     const lastEntry=entries.at(-1);
     if(previousBattle&&lastEntry?.end===previousBattle.end)finishedBattle={battle:previousBattle,entry:lastEntry};
-    const actionChanged=action?applyGameAction(state,action,now):false;
+    const actionChanged=action?applyGameAction(state,action,now,confirmedSale):false;
     const changed=actionChanged||entries.length;
     if(action)entries.push(...advance(state,now));
     const saved=store();
@@ -593,14 +614,15 @@ function transaction(action,offline=false){
         state=data.state;
         ok=action?Boolean(data.changed):true;
         if(firstConnection){arenaRecovery=loadArenaRecovery();finishedBattle=null;stageKey='';}
-        if(data.finished)finishedBattle=data.finished;
+        if(data.finished&&!locallySettledEnds.has(data.finished.battle.end))finishedBattle=data.finished;
         if((firstConnection||data.changed||data.entries.length||previous.gold!==state.gold||previous.traitItems!==state.traitItems||previous.arenaTrophies!==state.arenaTrophies)&&!drag)renderPanel();
         if(firstConnection&&tab==='comunidade')community.mount();
         if(profileUid)renderProfile();
         if(!state.awayReports?.length&&data.offline.total>25){
           const {total,wins,gold,recruits}=data.offline;
           note(`Progresso AFK · ${wins} vitórias em ${total} lutas · +${int.format(gold)} ouro · ${recruits} recrutados.`);
-        }else receive(data.entries,offline);
+        }else receive(data.entries.filter(e=>!locallySettledEnds.has(e.end)),offline);
+        for(const {end} of data.entries)locallySettledEnds.delete(end);
       }else if(navigator.locks)await navigator.locks.request(saveKey,commit);
       else commit();
     } finally{busy=false;showAway();}
@@ -627,6 +649,47 @@ function transaction(action,offline=false){
 }
 
 let bulkCommon=false;
+let raritySale={tiers:[],keepBest:true,keepShiny:true,minTraitTier:1};
+// Conta e soma o que a venda por raridade levaria. Uma passada só pela coleção, agrupada por raridade.
+function updateRaritySale(){
+  const box=$('#rarity-sale');if(!box)return;
+  const shown=[...box.querySelectorAll('[data-sale-tier]')].map(input=>Number(input.dataset.saleTier));
+  const byTier=new Map(shown.map(tier=>[tier,[]]));
+  for(const unit of raritySellCandidates(state,{...raritySale,tiers:shown}))byTier.get(CHARACTERS[unit.id].tier)?.push(unit);
+  for(const [tier,units] of byTier){
+    const label=box.querySelector(`[data-sale-count="${tier}"]`);
+    if(label)label.textContent=units.length?`${int.format(units.length)} · ${int.format(raritySaleValue(units).gold)} ouro`:'nenhuma';
+  }
+  const units=raritySale.tiers.flatMap(tier=>byTier.get(tier)??[]);
+  const {gold,essence}=raritySaleValue(units);
+  const button=box.querySelector('#rarity-sell');
+  button.disabled=!units.length;
+  button.textContent=!raritySale.tiers.length?'Escolha as raridades':!units.length?'Nada para vender com essas regras'
+    :`Vender ${int.format(units.length)} ${units.length===1?'cópia':'cópias'} · +${int.format(gold)} ouro${essence?` · +${essence} ${essence===1?'Essência':'Essências'}`:''}`;
+}
+async function sellRarity(){
+  const upTo=state.index;
+  const units=raritySellCandidates(state,raritySale,upTo);
+  if(!units.length){note('Nenhuma cópia para vender com essas regras.');return;}
+  const {gold,essence}=raritySaleValue(units);
+  const counts=new Map();
+  for(const unit of units){const tier=CHARACTERS[unit.id].tier;counts.set(tier,(counts.get(tier)??0)+1);}
+  const summary=[...counts].sort((a,b)=>a[0]-b[0]).map(([tier,n])=>TIERS[tier-1]+' ×'+int.format(n)).join(', ');
+  if(!confirm('Vender '+int.format(units.length)+' cópia(s) por '+int.format(gold)+' ouro'+(essence?' e '+essence+' Essência(s)':'')+'?\n\n'+summary+'\n\nA venda não pode ser desfeita.'))return;
+  const snapshot=raritySaleSnapshot(units);
+  const rules={...raritySale};
+  const generation=community?.generation();
+  let expectedSale;
+  if(community?.active()){
+    const bytes=new TextEncoder().encode(snapshot);
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    expectedSale=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  if(generation!==community?.generation())return;
+  const ok=await transaction({type:'sellRarity',...rules,upTo,expectedCount:units.length,expectedGold:gold,expectedSale},false,snapshot);
+  note(ok?'Vendidas '+int.format(units.length)+' cópias · +'+int.format(gold)+' ouro.':'A coleção mudou durante a venda. Confira os números e tente de novo.');
+  updateRaritySale();
+}
 function lockButton(u){return `<button class="ghost" data-lock-copy="${u.uid}" aria-pressed="${!!u.locked}">${u.locked?'Destrancar':'Trancar'}</button>`;}
 let singularKnown=false,singularCheckAt=0;
 const rarityTabs=['indice','configuracoes','colecao','guia'];
@@ -1033,6 +1096,7 @@ function filteredCollection(){
 }
 function renderCollectionGrid(){
   const grid=$('#collection-list');if(!grid)return;
+  updateRaritySale();
   const slots=formationSlots(state);
   const index=pickSlot??(slots.includes(null)?slots.indexOf(null):3);
   const items=filteredCollection();
@@ -1252,6 +1316,7 @@ function renderPanel(){
       const searchValue=colFilter.search.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
       panel.innerHTML=`<article class="card"><div class="swap"><div><h2>Coleção</h2><p class="caption" id="collection-filtered-count"></p></div><label>Vaga de destino <select id="swap-target">${slotOptions}</select></label></div>
     <div class="collection-filters" data-rarity-count="${rarities.length}"><label class="search-field"><span>Buscar</span><input type="search" id="col-search" placeholder="Nome, universo ou trait" value="${searchValue}"></label><select id="col-sort" aria-label="Ordenar coleção"><option value="potential" ${colFilter.sort==='potential'?'selected':''}>Maior força no Nv. ${MAX_LEVEL}</option><option value="power" ${colFilter.sort==='power'?'selected':''}>Maior força atual</option><option value="level" ${colFilter.sort==='level'?'selected':''}>Maior nível</option><option value="tier" ${colFilter.sort==='tier'?'selected':''}>Maior raridade</option><option value="recent" ${colFilter.sort==='recent'?'selected':''}>Mais recente</option></select><select id="col-role" aria-label="Filtrar por função"><option value="">Todas funções</option>${['Guardião','Combatente','Mágico','Suporte'].map(r=>`<option value="${r}" ${colFilter.role===r?'selected':''}>${r}</option>`).join('')}</select><select id="col-tier" aria-label="Filtrar por raridade"><option value="">Todas raridades</option>${rarities.map((t,i)=>`<option value="${i+1}" ${colFilter.tier===String(i+1)?'selected':''}>${t}</option>`).join('')}</select><label class="filter-check"><input type="checkbox" id="col-shiny" ${colFilter.shiny?'checked':''}> Shiny</label><label class="filter-check"><input type="checkbox" id="col-trait" ${colFilter.trait?'checked':''}> Com Trait</label></div>
+<section class="rarity-sale" id="rarity-sale" aria-labelledby="rarity-sale-title"><h3 id="rarity-sale-title">Venda por raridade</h3><div class="rarity-sale-tiers">${rarities.map((name,i)=>`<label class="rarity-sale-tier"><input type="checkbox" data-sale-tier="${i+1}" ${raritySale.tiers.includes(i+1)?'checked':''}> <span class="rar-name rarity-${i+1}">${name}</span> <small data-sale-count="${i+1}"></small></label>`).join('')}</div><div class="bulk-tools"><label><input type="checkbox" data-sale-opt="keepBest" ${raritySale.keepBest?'checked':''}> Manter a melhor cópia de cada personagem</label><label><input type="checkbox" data-sale-opt="keepShiny" ${raritySale.keepShiny?'checked':''}> Manter Shinies</label><label>Proteger traits <select id="sale-trait">${[[1,'Qualquer trait'],[3,'Rara ou melhor'],[4,'Épica ou melhor'],[5,'Mítica ou melhor'],[TIERS.length+1,'Não proteger']].map(([v,l])=>`<option value="${v}" ${raritySale.minTraitTier===v?'selected':''}>${l}</option>`).join('')}</select></label></div><p class="caption">Titulares, cópias trancadas, despertadas (★) e salvas em presets nunca entram na venda.</p><button class="primary" id="rarity-sell" disabled>Escolha as raridades</button></section>
     <div class="bulk-tools"><label><input type="checkbox" id="col-locked" ${colFilter.locked?'checked':''}> Trancadas</label><label>Venda em lote <select id="bulk-mode"><option value="plain">Duplicatas sem trait</option><option value="common" ${bulkCommon?'selected':''}>Incluir trait Comum/Incomum</option></select></label><button class="ghost" id="bulk-sell">Revisar lote</button></div><p class="caption">A venda em lote considera toda a coleção, até 200 cópias por vez. A melhor cópia de cada personagem, os Shiny, os titulares e as cópias trancadas ficam protegidos.</p>
     <div class="collection-grid" id="collection-list"></div></article>`;
     }
@@ -1501,6 +1566,7 @@ document.addEventListener('click',e=>{
   }
   if(b.dataset.preset)void transaction({type:'formationPreset',preset:b.dataset.preset});
   if(b.id==='bulk-sell'){void reviewBatch();return;}
+  if(b.id==='rarity-sell'){void sellRarity();return;}
   if(b.dataset.lockCopy){void transaction({type:'lock',uid:b.dataset.lockCopy,locked:b.getAttribute('aria-pressed')!=='true'});return;}
   if(b.dataset.sell){
     const u=copy(b.dataset.sell);
@@ -1586,6 +1652,9 @@ document.addEventListener('change',e=>{const target=e.target;
   if(target.id==='col-tier'){colFilter.tier=target.value;renderCollectionGrid();return;}
   if(target.id==='col-shiny'){colFilter.shiny=target.checked;renderCollectionGrid();return;}
   if(target.id==='bulk-mode'){bulkCommon=target.value==='common';return;}
+  if(target.dataset.saleTier){const tier=Number(target.dataset.saleTier);raritySale.tiers=target.checked?[...new Set([...raritySale.tiers,tier])]:raritySale.tiers.filter(t=>t!==tier);updateRaritySale();return;}
+  if(target.dataset.saleOpt){raritySale[target.dataset.saleOpt]=target.checked;updateRaritySale();return;}
+  if(target.id==='sale-trait'){raritySale.minTraitTier=Number(target.value);updateRaritySale();return;}
   if(target.id==='col-locked'){colFilter.locked=target.checked;renderCollectionGrid();return;}
   if(target.id==='col-trait'){colFilter.trait=target.checked;renderCollectionGrid();return;}
   if(target.dataset.pref){
@@ -1681,6 +1750,7 @@ setInterval(()=>{
     if(!loginRequired&&!busy&&community.syncAvailable()&&Date.now()-saveTick>=10000){saveTick=Date.now();void transaction(null);}
     return;
   }
+  settleLocally(now);
   // For online exploration, collect the last result and start the next battle in one sync.
   const batchNextEncounter=community.ready()&&state.running&&state.pending&&!state.pending.boss;
   const teamReadyAt=!state.pending&&state.running?Math.min(...state.team.map(uid=>readyAt(state,uid))):Infinity;
