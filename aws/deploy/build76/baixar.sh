@@ -23,7 +23,7 @@ for file in SHA256SUMS files.txt atualizar-ec2.sh; do
   curl -fsS --retry 3 --connect-timeout 10 --max-time 60 "$tools_dir/$file" -o "$file"
 done
 sha256sum --quiet -c <<'METADATA'
-c42719941b5fd317137d551f14f92172a70d28361bcfa16a23d510848ba9c4b8  SHA256SUMS
+f50a41cbd944f3e59c488a26cc5576bdeec99aeddf818fa2d407e0789e01fce5  SHA256SUMS
 d2069f0ad5d414f7bedb47e475eeabdedab2beae3d53ca114feee632c6e1ab4f  files.txt
 1e64c9299825e6862c1c0809a83df8eeca4cbaa76f79bdfbec409f55f0c5ab60  atualizar-ec2.sh
 METADATA
@@ -33,7 +33,7 @@ awk '$2 ~ /^(patch|tests)\// {print $2}' SHA256SUMS |
   xargs -r -P 6 -n 1 bash -e -c '
     output=$1
     source=$RAW
-    if [[ $output == tests/build71.test.mjs ]]; then source=$TEST_REVISION_RAW; fi
+    if [[ $output == tests/build71.test.mjs || $output == tests/rate-limit.test.mjs ]]; then source=$TEST_REVISION_RAW; fi
     mkdir -p -- "$(dirname -- "$output")"
     curl -fSs --retry 3 --retry-connrefused --connect-timeout 10 --max-time 90 \
       "$source/${output#patch/}" -o "$output"
