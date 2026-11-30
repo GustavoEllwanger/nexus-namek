@@ -6,6 +6,7 @@ import {dirname,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import worker from '../public/_worker.js';
+import {createRareAlerts,readRareAlertConfig} from './rare-alerts.js';
 import {openDatabase} from './sqlite.js';
 import {clientKey,createRateLimiter} from './rate-limit.js';
 
@@ -20,7 +21,11 @@ if(!['http:','https:'].includes(origin.protocol)||origin.pathname!=='/'||origin.
 const databasePath=resolve(process.env.ALCA_DB||resolve(source,'../data/alca.sqlite'));
 if(databasePath===publicDir||databasePath.startsWith(publicDir+sep))throw Error('O arquivo SQLite deve ficar fora de public/.');
 const db=openDatabase(databasePath);
-const env={NEXUS_DB:db,
+const rareConfig=readRareAlertConfig(process.env);
+if(!rareConfig&&(process.env.ALCA_DISCORD_RARE_WEBHOOK||process.env.ALCA_DISCORD_RARE_ROLE_ID))
+  console.error('Alca RNG · configure a URL do webhook do Discord e o ID do cargo para ativar os avisos.');
+const rareAlerts=rareConfig?createRareAlerts(db,rareConfig):null;
+const env={NEXUS_DB:db,rareAlerts,
   RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,
   // Milissegundos de simulação por requisição na recuperação offline (padrão 50).
   RECOVERY_BUDGET_MS:process.env.ALCA_RECOVERY_MS||'50',
@@ -142,6 +147,13 @@ const server=createServer(async(req,res)=>{
   }
 });
 server.listen(port,host,()=>console.log('Alca RNG disponível em '+origin.origin+' (porta '+port+').'));
-function stop(){server.close(()=>{db.close();});}
+const rareTimer=rareAlerts&&setInterval(()=>{
+  rareAlerts.flush().catch(()=>console.error('Alca RNG · não foi possível ler a fila de capturas.'));
+},3000).unref();
+function stop(){
+  if(rareTimer)clearInterval(rareTimer);
+  rareAlerts?.stop();
+  server.close(()=>{db.close();});
+}
 process.once('SIGINT',stop);
 process.once('SIGTERM',stop);
