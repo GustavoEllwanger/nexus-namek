@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {request} from 'node:http';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -100,6 +101,33 @@ test('os 14 avulsos e os três Prime têm artes, campo, banco e replay idêntico
   }
 });
 
+function localRequest(origin,path,{data,token,label=path}={}){
+  return new Promise((resolve,reject)=>{
+    const req=request(origin+path,{
+      method:data===undefined?'GET':'POST',
+      agent:false,
+      signal:AbortSignal.timeout(12000),
+      headers:{Origin:origin,...(data===undefined?{}:{'Content-Type':'application/json'}),
+        ...(token?tokenHeaders(token):{})},
+    },res=>{
+      const signature=Buffer.alloc(8);
+      let received=0;
+      const chunks=[];
+      const isVideo=res.headers['content-type']==='video/mp4';
+      res.on('data',chunk=>{
+        if(!isVideo)chunks.push(chunk);
+        else if(received<signature.length)chunk.copy(signature,received,0,signature.length-received);
+        received+=chunk.length;
+      });
+      res.on('error',cause=>reject(new Error('Falha lendo '+label,{cause})));
+      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,received,signature,
+        json:()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+    });
+    req.on('error',cause=>reject(new Error('Falha na requisição '+label,{cause})));
+    req.end(data===undefined?undefined:JSON.stringify(data));
+  });
+}
+
 test('o vídeo privado exige captura do Prime específico na conta autenticada',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'alca71-'));
   const file=join(dir,'save.sqlite');
@@ -114,42 +142,57 @@ test('o vídeo privado exige captura do Prime específico na conta autenticada',
     stdio:['ignore','pipe','pipe'],
   });
   const closed=once(child,'exit');
+  let stderr='';
+  child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-3000);});
+  child.stdout.resume();
   try{
+    let ready=false;
     for(let i=0;i<80;i++){
-      if(child.exitCode!==null)throw Error('Servidor encerrou antes do teste');
-      if(await fetch(origin+'/api/health').then(r=>r.ok).catch(()=>false))break;
-      await new Promise(resolve=>setTimeout(resolve,25));
+      if(child.exitCode!==null||child.signalCode!==null)break;
+      if(await localRequest(origin,'/api/health').then(r=>r.status===200).catch(()=>false)){
+        ready=true;
+        break;
+      }
+      await new Promise(resolve=>setTimeout(resolve,50));
     }
-    const post=(path,data,token)=>fetch(origin+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(token?tokenHeaders(token):{})},body:JSON.stringify(data)});
-    const register=async(name)=>(await post('/api/community/account',{name})).json();
+    assert.ok(ready,'Servidor de teste não iniciou: '+stderr);
+    const post=(path,data,token)=>localRequest(origin,path,{data,token});
+    const register=async name=>{
+      const response=await post('/api/community/account',{name});
+      assert.equal(response.status,201,'cadastro '+name);
+      return response.json();
+    };
     const {player,token}=await register('Prime Teste Um'),other=await register('Prime Teste Dois');
-    const get=(kind,token)=>fetch(origin+'/api/prime-video/'+kind,{headers:token?tokenHeaders(token):{}});
-    assert.equal((await get('prime_zeno')).status,404);
-    assert.equal((await get('prime_zeno',token)).status,404);
-    assert.equal((await fetch(origin+'/private/cutscenes/prime_zeno.mp4')).status,404);
+    const get=(kind,access,label)=>localRequest(origin,'/api/prime-video/'+kind,{token:access,label});
+    assert.equal((await get('prime_zeno',undefined,'vídeo sem sessão')).status,404);
+    assert.equal((await get('prime_zeno',token,'vídeo antes da captura')).status,404);
+    assert.equal((await localRequest(origin,'/private/cutscenes/prime_zeno.mp4')).status,404);
     const db=new DatabaseSync(file);
-    const state=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').get(player.id).game);
-    state.collection.push({id:'prime_zeno',uid:'p1',xp:0,serial:1,shiny:false});
-    db.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(state),player.id);
-    assert.equal((await get('prime_zeno',token)).status,404,'posse sem evento de captura não libera o arquivo');
-    state.primeScenes={prime_zeno:{uid:'p1',seen:false}};
-    db.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(state),player.id);
-    db.close();
-    assert.equal((await get('prime_truth',token)).status,404);
-    assert.equal((await get('prime_zeno',other.token)).status,404);
-    const res=await get('prime_zeno',token);
+    try{
+      const state=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').get(player.id).game);
+      state.collection.push({id:'prime_zeno',uid:'p1',xp:0,serial:1,shiny:false});
+      db.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(state),player.id);
+      assert.equal((await get('prime_zeno',token,'vídeo sem evento de captura')).status,404);
+      state.primeScenes={prime_zeno:{uid:'p1',seen:false}};
+      db.prepare('UPDATE nexus_players SET game=? WHERE id=?').run(JSON.stringify(state),player.id);
+    }finally{db.close();}
+    assert.equal((await get('prime_truth',token,'vídeo de outro personagem')).status,404);
+    assert.equal((await get('prime_zeno',other.token,'vídeo em outra conta')).status,404);
+    const res=await get('prime_zeno',token,'leitura inicial do vídeo autorizado');
     assert.equal(res.status,200);
-    assert.equal(res.headers.get('content-type'),'video/mp4');
-    assert.match(res.headers.get('cache-control'),/no-store/);
-    assert.equal(Buffer.from(await res.arrayBuffer()).subarray(4,8).toString(),'ftyp');
+    assert.equal(res.headers['content-type'],'video/mp4');
+    assert.match(res.headers['cache-control'],/no-store/);
+    assert.equal(res.signature.subarray(4,8).toString(),'ftyp');
+    assert.equal(res.received,Number(res.headers['content-length']));
     const ack=()=>post('/api/game',{checkpoints:true,action:{type:'watchPrime',id:'prime_zeno'}},token).then(r=>r.json());
     assert.equal((await ack()).changed,true);
     assert.equal((await ack()).changed,false);
-    const replay=await get('prime_zeno',token);
+    const replay=await get('prime_zeno',token,'reprodução após assistir');
     assert.equal(replay.status,200);
-    await replay.body.cancel();
+    assert.equal(replay.received,res.received);
   }finally{
-    child.kill();
+    // Stop only the disposable test server, even after a broken HTTP connection.
+    child.kill('SIGKILL');
     await closed;
     await rm(dir,{recursive:true,force:true});
   }
