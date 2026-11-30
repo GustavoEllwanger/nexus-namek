@@ -1,3 +1,4 @@
+import {AVULSOS,AV_BASICS,AV_BARRAGES,primeKits,primePercent} from './build71-kits.js';
 import {singulars,TOKYO_KITS} from './mundo-15-kits.js';
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
@@ -84,7 +85,8 @@ class Combate {
     const heaven=hasTrait(source,'Made in Heaven')?1.25:1;
     const nen=hasTrait(source,'Voto de Nen')?(source.nen?1.7:1.2):1;
     const rage=basic&&source.rageUntil>this.time?1+.08*source.rageBonus:1;
-    return damage*heaven*nen*rage*pucciMultiplier(source,this.time)*(basic&&source.invertedAttackUntil>this.time?1.35:1)*(basic&&source.weakenUntil>this.time?.65:1);
+    const toll=source.primeToll?.until>this.time?1-source.primeToll.ratio:1;
+    return damage*toll*heaven*nen*rage*pucciMultiplier(source,this.time)*(basic&&source.invertedAttackUntil>this.time?1.35:1)*(basic&&source.weakenUntil>this.time?.65:1);
   }
 
   hit(source, target, attack = {}) {
@@ -234,6 +236,7 @@ class Combate {
       this.record('projétil rebatido',victim,source);
       if(!elastic.bench)return false;
     }
+    if(this.arena&&newAvDefense(this.arena,victim,{...attack,damage,area,reflected}))return false;
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
     if(attack.breakBuff){
@@ -2476,7 +2479,308 @@ function tokyoStep(m){
   }
 }
 
+function newAvEffect(m,fx,phase,p,angle=0,extra={}){
+  (m.avEffects??=[]).push({fx,phase,...fatePoint(p),angle,born:m.t,duration:.42,...extra});
+}
+function newAvCast(m,f,enemy,role){
+  const kit=AVULSOS[f.kind],bench=role==='reserva',side=m.sides[f.side];
+  const carrier=side.team[side.slot],c=m.combat;
+  if(m.t<(f.avReady??0)||c.blocked(f)||!c.alive(f)||!c.present(carrier)||!c.present(enemy))return false;
+  f.ready=f.avReady=m.t+kit.cd[Number(bench)];
+  const ability=bench?kit.bench:kit.main;
+  c.record('especial',f,enemy,{name:ability.name,role});
+  announce(m,f,ability.name,role);
+  if(!bench)f.actions++;
+  const other=m.sides[1-f.side],angle=fateAngle(side,other),mark=fatePoint(other);
+  for(const cfg of ability.steps){
+    (m.avQueue??=[]).push({f,carrier,enemy,cfg,angle,mark,born:m.t,at:m.t+(cfg.delay??0)});
+  }
+  return true;
+}
+function newAvPosition(m,q){
+  const side=m.sides[q.f.side];
+  return q.cfg.lock?q.mark:side;
+}
+function newAvHurt(m,q,enemy,at,extra={}){
+  const c=m.combat,{cfg,f,angle}=q,other=m.sides[enemy.side];
+  const damage=f[cfg.magic?'magic':'attack']*cfg.ratio;
+  const attack={damage,magic:!!cfg.magic,skill:!cfg.basic,...extra};
+  const before=c.log.length;
+  c.hit(f,enemy,attack);
+  if(!c.log.slice(before).some(e=>e.type==='dano'&&e.actor===f.id&&e.target===enemy.id))return false;
+  newAvEffect(m,cfg.fx,'impact',at,angle,{radius:cfg.radius});
+  if(!c.present(enemy))return true;
+  if(cfg.slow){
+    const wasSlow=enemy.fateSlowUntil>c.time;
+    const until=Math.max(enemy.fateSlowUntil??0,c.time+1550);
+    applyNegative(enemy,'fateSlowUntil',until);
+    if(enemy.fateSlowUntil===until)enemy.fateSlowFactor=Math.min(wasSlow?(enemy.fateSlowFactor??1):1,1-cfg.slow);
+  }
+  if(cfg.burn)applyDot(m,f,enemy,'av_roy_burn',f.magic*.10,.55,4,{magic:true});
+  if(cfg.push){
+    const center=cfg.pullToMark?q.mark:m.sides[f.side];
+    const distance=Math.hypot(other.x-center.x,other.y-center.y);
+    if(distance>.001){
+      const displacement=cfg.push<0?Math.max(cfg.push,-distance):cfg.push;
+      Object.assign(other,fateArenaPoint(fateShift(other,fateAngle(center,other),displacement),R,R));
+    }
+  }
+  return true;
+}
+function newAvDefense(m,target,attack){
+  const shield=target.avDodge;
+  if(!shield||shield.until<=m.t||attack.area||attack.periodic||attack.reflected||attack.damage===0)return false;
+  delete target.avDodge;
+  m.avEffects=(m.avEffects??[]).filter(e=>!(e.phase==='guard'&&e.follow===target&&e.fx===shield.fx));
+  const p=m.sides[target.side];
+  newAvEffect(m,shield.fx,'evade',p,Math.atan2(p.vy,p.vx));
+  note(m,target.name+' · evitou um golpe direto');
+  return true;
+}
+function newAvLaunch(m,q,side){
+  for(const offset of q.cfg.fan??[0]){
+    const angle=q.angle+offset,p=fateArenaPoint(fateShift(side,angle,R),0,0);
+    m.shots.push({kind:'avShot',q,f:q.f,side:q.f.side,...p,angle,speed:q.cfg.speed,
+      radius:q.cfg.radius,left:q.cfg.range,born:m.t});
+  }
+}
+function newAvShotDistance(s){
+  const ux=Math.cos(s.angle),uy=Math.sin(s.angle);
+  const wallX=ux>0?(100-s.x)/ux:ux<0?-s.x/ux:Infinity;
+  const wallY=uy>0?(50-s.y)/uy:uy<0?-s.y/uy:Infinity;
+  return Math.max(0,Math.min(s.left??Infinity,s.speed*DT,wallX,wallY));
+}
+function newAvShotStep(m,s,target,other,previous){
+  const travel=newAvShotDistance(s),factor=travel/(s.speed*DT);
+  const ux=Math.cos(s.angle),uy=Math.sin(s.angle),[x,y]=previous[1-s.side];
+  const t=fateContact(s,{x,y},ux*travel-(other.x-x)*factor,uy*travel-(other.y-y)*factor,R+s.radius);
+  if(t>=0&&t<=1){
+    newAvHurt(m,{...s.q,angle:s.angle},target,fateShift(s,s.angle,travel*t),{projectile:true});
+    return false;
+  }
+  s.x+=ux*travel;s.y+=uy*travel;s.left-=travel;
+  if(s.left>1e-8&&travel>=s.speed*DT-1e-8)return true;
+  newAvEffect(m,s.q.cfg.fx,'fade',s,s.angle,{duration:.25});
+  return false;
+}
+function newAvLinePoint(from,angle,length,p){
+  const dx=Math.cos(angle),dy=Math.sin(angle);
+  const along=fateClamp((p.x-from.x)*dx+(p.y-from.y)*dy,0,length);
+  return {x:from.x+dx*along,y:from.y+dy*along};
+}
+function newAvLineContact(zone,from,to){
+  const a=newAvLinePoint(zone,zone.angle,zone.range,from);
+  const b=newAvLinePoint(zone,zone.angle,zone.range,to);
+  const x=from.x-a.x,y=from.y-a.y,dx=to.x-b.x-x,dy=to.y-b.y-y;
+  const t=fateClamp(-(x*dx+y*dy)/(dx*dx+dy*dy||1),0,1);
+  return Math.hypot(x+dx*t,y+dy*t)<=R+zone.radius;
+}
+function newAvBlockShot(m,s,previous){
+  if(!Number.isFinite(s.speed)||!Number.isFinite(s.angle)||['room','zone','echoArea','tremor','dominio','santuario'].includes(s.kind))return false;
+  const distance=newAvShotDistance(s);
+  if(distance===0)return false;
+  const dx=Math.cos(s.angle)*distance,dy=Math.sin(s.angle)*distance;
+  const other=m.sides[1-s.side],[ox,oy]=previous[1-s.side],factor=distance/(s.speed*DT);
+  const targetTime=fateContact(s,{x:ox,y:oy},dx-(other.x-ox)*factor,dy-(other.y-oy)*factor,R+(s.radius??0));
+  for(const w of m.avBarriers??[]){
+    if(w.side===s.side||w.used||w.until<=m.t||!m.combat.present(w.carrier))continue;
+    const ux=Math.cos(w.angle),uy=Math.sin(w.angle);
+    const speed=dx*ux+dy*uy;
+    if(Math.abs(speed)<1e-8)continue;
+    const t=((w.x-s.x)*ux+(w.y-s.y)*uy)/speed;
+    if(t<0||t>1||targetTime<t)continue;
+    const at={x:s.x+t*dx,y:s.y+t*dy};
+    if(Math.abs((at.y-w.y)*ux-(at.x-w.x)*uy)>w.radius+(s.radius??0))continue;
+    w.used=true;
+    newAvEffect(m,'train','redirect',at,w.angle+Math.PI/2,{duration:.48});
+    note(m,'Love Train · projétil desviado pela fenda');
+    return true;
+  }
+  return false;
+}
+function newAvStep(m,previous){
+  const c=m.combat;
+  m.avEffects=(m.avEffects??[]).filter(e=>m.t-e.born<e.duration);
+  m.avBarriers=(m.avBarriers??[]).filter(z=>!z.used&&z.until>m.t&&c.present(z.carrier));
+  m.avQueue=(m.avQueue??[]).filter(q=>{
+    const {f,cfg,carrier,enemy,angle}=q, side=m.sides[f.side],other=m.sides[1-f.side];
+    if(!c.alive(f)||!c.present(carrier)||!c.present(enemy)||c.blocked(f))return false;
+    if(q.at>m.t+1e-8)return true;
+    const point=newAvPosition(m,q),delta=cfg.delay??0;
+    switch(cfg.type){
+      case 'guard':
+        if(cfg.shield)grantShield(carrier,f.maxHp*cfg.shield);
+        if(cfg.heal){
+          c.reserveHealing=f!==carrier;
+          try{c.heal(carrier,carrier.maxHp*cfg.heal);}finally{c.reserveHealing=false;}
+        }
+        if(cfg.evade)carrier.avDodge={fx:cfg.fx,until:m.t+cfg.evade};
+        newAvEffect(m,cfg.fx,'guard',side,angle,{follow:carrier,duration:Math.max(.63,cfg.evade??0)});
+        break;
+      case 'barrier': {
+        const p=fateArenaPoint(fateShift(side,angle,cfg.offset),R,R);
+        m.avBarriers.push({side:f.side,carrier,...p,angle,until:m.t+cfg.duration,radius:cfg.radius});
+        break;
+      }
+      case 'shot':
+        newAvLaunch(m,q,side);
+        newAvEffect(m,cfg.fx,'release',side,angle,{duration:.20,radius:cfg.radius});
+        break;
+      case 'dash':
+        if(!side.dash)side.dash={av:q,born:m.t,angle,attack:{},speed:cfg.speed,duration:cfg.duration};
+        break;
+      case 'beam':
+      case 'wire':
+        (m.avLines??=[]).push({q,...fatePoint(side),angle,range:cfg.range,radius:cfg.radius,born:m.t,until:m.t+cfg.duration});
+        break;
+      case 'area':
+        newAvEffect(m,cfg.fx,'area',point,angle,{radius:cfg.radius,duration:cfg.fx==='flame'?.67:.50});
+        if(Math.hypot(other.x-point.x,other.y-point.y)<=R+cfg.radius)newAvHurt(m,q,enemy,other,{area:true});
+        else if(delta)note(m,f.name+' · o alvo saiu da área');
+        break;
+    }
+    return false;
+  });
+  m.avLines=(m.avLines??[]).filter(line=>{
+    const {q}=line,{f,enemy}=q;
+    if(line.until<=m.t||!c.alive(f)||!c.present(enemy))return false;
+    if(line.used)return true;
+    const [x,y]=previous[enemy.side],target=m.sides[enemy.side];
+    if(newAvLineContact(line,{x,y},target)){
+      line.used=true;
+      newAvHurt(m,q,enemy,target,{area:true});
+    }
+    return true;
+  });
+}
+
+function newAvBarrageInRange(m,f,enemy){
+  const kit=AV_BARRAGES[f.kind];
+  if(!kit||!enemy)return false;
+  const source=m.sides[f.side],target=m.sides[enemy.side];
+  return Math.hypot(target.x-source.x,target.y-source.y)<=kit.reach;
+}
+
+function newAvBasicCast(m,f,enemy,barrage){
+  const kit=(barrage?AV_BARRAGES:AV_BASICS)[f.kind],c=m.combat;
+  if(!kit||!enemy||!c.present(f)||!c.present(enemy)||c.blocked(f))return false;
+  const side=m.sides[f.side],other=m.sides[enemy.side];
+  if(side.team[side.slot]!==f||m.avBasicQueue?.some(q=>q.f===f))return false;
+  if(barrage&&!newAvBarrageInRange(m,f,enemy))return false;
+  const ready=barrage?(f.avBarrageReady??0):f.nextBasic;
+  const time=barrage?m.t:c.time;
+  if(ready>time+1e-8)return false;
+  if(barrage)f.avBarrageReady=m.t+kit.cd*basicAcceleration(m,f);
+  else f.nextBasic=c.time+kit.cd*1000*basicAcceleration(m,f);
+  c.beginAttack(f);
+  if(spendLostAction(m,f))return false;
+  f.actions++;
+  const q={f,enemy,fx:kit.fx,cfg:{...kit,basic:true},barrage,index:0,
+    angle:fateAngle(side,other),born:m.t,next:m.t+kit.delay};
+  (m.avBasicQueue??=[]).push(q);
+  note(m,f.name+' · '+kit.name);
+  return true;
+}
+
+function newAvBasicStep(m){
+  const c=m.combat;
+  m.avBasicQueue=(m.avBasicQueue??[]).filter(q=>{
+    const {f,enemy,cfg,barrage,angle}=q,side=m.sides[f.side],target=m.sides[enemy.side];
+    if(side.team[side.slot]!==f||!c.present(f)||!c.present(enemy)||c.blocked(f))return false;
+    if(m.t+1e-8<q.next)return true;
+    if(barrage){
+      const n=q.index++,hand=n%2?1:-1;
+      const direction=angle+hand*cfg.spread*(n%3===2?1.45:1);
+      const origin=fateShift(side,angle+Math.PI/2,hand*1.4);
+      newAvLaunch(m,{...q,angle:direction},origin);
+      newAvEffect(m,cfg.fx,'punch',origin,direction,{duration:.17,hand});
+      q.next+=cfg.gap;
+      return q.index<cfg.count;
+    }
+    if(cfg.melee){
+      const closest=newAvLinePoint(side,angle,cfg.range,target);
+      if(Math.hypot(target.x-closest.x,target.y-closest.y)<=R+cfg.radius)newAvHurt(m,q,enemy,closest);
+    }else newAvLaunch(m,q,side);
+    newAvEffect(m,cfg.fx,'release',side,angle,{duration:.25,radius:cfg.radius});
+    return false;
+  });
+  for(const side of m.sides){
+    const f=side.team[side.slot];
+    if(!f)continue;
+    const other=m.sides[1-f.side],enemy=other.team[other.slot];
+    if(!c.present(f)||!enemy||!c.present(enemy)||c.blocked(f)||side.dash)continue;
+    if(newAvBarrageInRange(m,f,enemy)){
+      if(newAvBasicCast(m,f,enemy,true))continue;
+    }
+    const basic=AV_BASICS[f.kind];
+    if(basic&&Math.hypot(side.x-other.x,side.y-other.y)<=basic.range+R)newAvBasicCast(m,f,enemy,false);
+  }
+}
+
+
+function primeCast(m, f, enemy, role){
+ const bench = role==='reserva', cfg = primeKits[f.kind][bench?'bench':'main'];
+ const side = m.sides[f.side], carrier = side.team[side.slot], c = m.combat;
+ if((f.primeReady??0)>m.t || !c.present(carrier) || !c.present(enemy) || c.blocked(f))return false;
+ f.ready = f.primeReady = m.t+cfg.cd;
+ if(!bench)f.actions++;
+ c.record('especial',f,enemy,{role,name:cfg.name});
+ announce(m,f,cfg.name,role);
+ const origin = fatePoint(f.kind==='prime_zeno'?m.sides[enemy.side]:side);
+ (m.primeMoves??=[]).push({f,carrier,enemy,cfg,origin,born:m.t,impactAt:m.t+cfg.delay});
+ if(cfg.shield){
+  grantShield(carrier,f.defense*cfg.shield);
+  carrier.primeShieldUntil = m.t+1.3;
+ }
+ return true;
+}
+function primeInRadius(p, center, radius){
+ return Math.hypot(p.x-center.x,p.y-center.y)<=radius;
+}
+function primeErase(m, f, origin, radius){
+ let erased = 0;
+ for(const group of ['shots','starShots']){
+  m[group] = m[group].filter(shot=>{
+   const side = shot.side??shot.f?.side;
+   const projectile = group==='starShots' || (Number.isFinite(shot.speed)&&shot.speed>0&&!['zone','room','dominio','santuario','echoArea','tremor'].includes(shot.kind));
+   if(side!==1-f.side || !projectile || !primeInRadius(shot,origin,radius))return true;
+   (m.primeFx??=[]).push({kind:'erase',point:fatePoint(shot),radius:2,born:m.t});
+   erased++;
+   return false;
+  });
+ }
+ if(erased)note(m,'Zeno · '+erased+(erased===1?' projétil apagado':' projéteis apagados'));
+}
+function primeStep(m){
+ m.primeFx = (m.primeFx??[]).filter(fx=>m.t-fx.born<.68);
+ m.primeMoves = (m.primeMoves??[]).filter(q=>{
+  const {f,carrier,enemy,cfg} = q, c = m.combat;
+  if(!c.alive(f) || !c.present(carrier) || !c.present(enemy) || c.blocked(f))return false;
+  if(m.t<q.impactAt-1e-8)return true;
+  const point = fatePoint(f.kind==='prime_tenchi'?m.sides[f.side]:q.origin);
+  m.primeFx.push({kind:f.kind,point,radius:cfg.radius,born:m.t});
+  if(cfg.shieldMultiplier)primeErase(m,f,point,cfg.radius);
+  if(!primeInRadius(m.sides[enemy.side],point,cfg.radius+R)){
+   note(m,cfg.name+' · o alvo saiu da área');
+   return false;
+  }
+  const priorHp = enemy.hp;
+  c.hit(f,enemy,{damage:f.magic*cfg.ratio,magic:true,area:true,shieldMultiplier:cfg.shieldMultiplier});
+  if(cfg.toll && c.alive(enemy) && enemy.hp<priorHp){
+   const until = c.time+cfg.duration;
+   if(!enemy.primeToll || enemy.primeToll.until<=c.time || enemy.primeToll.ratio<=cfg.toll){
+    enemy.primeToll = {ratio:cfg.toll,until};
+    note(m,'Troca equivalente · dano do alvo −'+primePercent(cfg.toll));
+   }
+  }
+  return false;
+ });
+}
+
+
 function arenaCast(m,f,enemy,role){
+  if(AVULSOS[f.kind])return newAvCast(m,f,enemy,role);
+  if(primeKits[f.kind])return primeCast(m,f,enemy,role);
   if(TOKYO_KITS[f.kind])return tokyoCast(m,f,enemy,role);
   if(singulars[f.kind])return singularCast(m,f,enemy,role);
   if(singularSkills[f.kind])return castSingular(m,f,role);
@@ -3010,6 +3314,8 @@ function resolveShots(m,previous){
   m.shots=m.shots.filter(s=>{
     const caster=m.sides[s.side],other=m.sides[1-s.side],victim=other.team[other.slot];
     if(!m.combat.alive(s.f)||!victim||!m.combat.present(victim))return false;
+    if(m.avBarriers?.length&&newAvBlockShot(m,s,previous))return false;
+    if(s.kind==='avShot')return newAvShotStep(m,s,victim,other,previous);
     if(s.kind==='tokyoShot')return tokyoShotStep(m,s,victim,other,previous);
     if(s.visual){
       const distance=Math.min(s.range-(s.traveled??0),s.speed*DT);
@@ -3271,6 +3577,11 @@ function stepDuel(m){
     s.x=x+t*(s.x-x);s.y=y+t*(s.y-y);
     delete s.dash;
     const flash={kind:'rei',x:(s.x+ox+t*(o.x-ox))/2,y:(s.y+oy+t*(o.y-oy))/2,time:m.t,angle:dash.angle};
+    if(dash.av){
+      newAvHurt(m,dash.av,enemy,flash,{dash:true});
+      delete s.avDashEnd;
+      return;
+    }
     if(dash.tokyo){
       delete s.tokyoDashEnd;
       tokyoDashHit(m,dash,enemy,flash);
@@ -3338,7 +3649,7 @@ function stepDuel(m){
     for(const i of order){
       const f=active[i],g=active[1-i];
       if(!combat.present(f)||!combat.present(g)||combat.blocked(f))continue;
-      if(mageShots[f.kind]||f.kind==='m_josuke')continue;
+      if(mageShots[f.kind]||AV_BASICS[f.kind]||AV_BARRAGES[f.kind]||f.kind==='m_josuke')continue;
       const speed=basicAcceleration(m,f);
       if((speed===1?m.contact:f.contactReady??0)>m.t)continue;
       f.contactReady=m.t+.45*speed;
@@ -3394,6 +3705,9 @@ function stepDuel(m){
   stepGround(m);
   mythStep(m);thirdTicks(m);divineStep(m,previous);
   stepSingular(m,previous);
+  if(m.avQueue||m.avLines||m.avBarriers||m.avEffects)newAvStep(m,previous);
+  if(m.avBasicQueue||active.some(f=>AV_BASICS[f.kind]||AV_BARRAGES[f.kind]))newAvBasicStep(m);
+  if(m.primeMoves||m.primeFx)primeStep(m);
   resolveShots(m,previous);
   stepBossMoves(m);
   stepSlayerMoves(m);

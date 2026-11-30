@@ -1,10 +1,16 @@
+import {ATTEMPTS as EXPEDITION_ATTEMPTS,DIFFICULTIES as EXPEDITION_DIFFICULTIES,FLOORS as EXPEDITION_FLOORS,LEVEL_UNLOCK as EXPEDITION_UNLOCK,CAMP_INTERVAL,PASSIVE_HEAL,CAMP_HEAL,CAMP_REVIVE,luckMultiplier,applyExpeditionHealth} from './expedition-rules.js';
+import {secretEffectURLs} from './private-art.js';
+import {singulars as collectedSingularKits} from './mundo-15-kits.js';
+import {primeKits as collectedPrimeKits} from './build71-kits.js';
+import * as build70Duel from './duel-v8.js';
+import {PRIME_TIER} from './build71-kits.js';
 import * as build69Duel from './duel-v7.js';
 import * as singularDuel from './duel-v6.js';
 import {unitLabel} from './unit-label.js';
 import * as rebalanceDuel from './duel-v5.js';
 import {affinity} from "./engine.js";
 import {ARENA_SHOP,GOLD_SHOP,weeklyCycle,arenaLeague} from './community-rules.js';
-import {raritySellCandidates,raritySaleSnapshot,raritySaleValue,MAX_LEVEL,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
+import {raritySellCandidates,raritySaleSnapshot,raritySaleValue,MAX_LEVEL,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,raidClaims,WEEKLY_TOWER_FLOORS,awakenCost,dexMastery,towerAffix,weeklyTowerToday,weeklyTowerEnemies,goldShopPrice,autoFormation,dexSummary,duplicateSellCandidates,loadoutChance,slotTraits,protectedRerollTraits,raidToday,towerEnemies,saleSettings,describeAutoSell,canSellUnit,formationCost,leaderApplies,RECOVERY_MS,SALE_PRICES,readyAt,formationSlots,spriteFor,recruitRates,formationPower,projectedPower,unitPower,WORLDS,worldOf,levelCap,CHARACTERS,COLORS,SKILL_EFFECTS,TIERS,TRAITS,UPGRADES,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,advance,applyGameAction,fighter,fresh,levelAt,maxLevel,readyForBoss,upgradeLevel,waitFor,xpProgress} from './game.js';
 import * as previousDuel from './duel-v2.js';
 import * as build57Duel from './duel-v4.js';
 import * as frozenDuel from './duel-v3.js';
@@ -26,7 +32,39 @@ let preferences={motion:true,numbers:true};
 try{preferences={...preferences,...JSON.parse(localStorage.getItem('nexus.display')||'{}')};}catch{}
 document.documentElement.dataset.motion=preferences.motion?'on':'off';
 
-const spriteURL = name => `art/${name}.png`;
+const hiddenCards=new Map(), hiddenArt=new Map();
+const spriteURL = name => hiddenArt.get(name)??`art/${name}.png`;
+function clearSecretCatalog(){
+  for(const [id,entry] of hiddenCards){
+    delete CHARACTERS[id];delete SKILL_EFFECTS[entry.card.kind];
+    delete collectedSingularKits[entry.card.kind];delete collectedPrimeKits[entry.card.kind];
+  }
+  for(const url of hiddenArt.values())if(url.startsWith('blob:'))URL.revokeObjectURL(url);
+  hiddenCards.clear();hiddenArt.clear();secretEffectURLs.clear();
+}
+async function syncSecretCatalog(entries=[]){
+  const generation=community.generation(), pending=[];
+  for(const entry of entries){
+    const {card,sprite,shiny}=entry;
+    if(!card||card.tier<9)continue;
+    hiddenCards.set(card.id,entry);
+    CHARACTERS[card.id]={...card,privateShiny:shiny};
+    if(entry.description)SKILL_EFFECTS[card.kind]=entry.description;
+    if(entry.kit)(card.tier===PRIME_TIER?collectedPrimeKits:collectedSingularKits)[card.kind]=entry.kit;
+    for(const [key,fxPath] of [[sprite,null],[shiny,null],...(entry.fx??[])]){
+      if(!key)continue;
+      if(hiddenArt.get(key)?.startsWith('blob:'))continue;
+      hiddenArt.set(key,'art/fighter.png');
+      pending.push(community.secretArt(key).then(blob=>{
+        if(generation!==community.generation()||hiddenArt.get(key)?.startsWith('blob:'))return;
+        const url=URL.createObjectURL(blob);
+        hiddenArt.set(key,url);
+        if(fxPath)secretEffectURLs.set(fxPath,url);
+      }).catch(()=>{}));
+    }
+  }
+  if(pending.length)await Promise.allSettled(pending);
+}
 const img=(sprite,alt='')=>`<img src="${spriteURL(sprite)}" alt="${alt}">`;
 const note = text=> { const box=$('#notice');box.textContent=text;box.hidden=!text; };
 
@@ -57,6 +95,7 @@ let lastOnlineSyncAt=-Infinity;
 // Fim da última luta aplicada no navegador, antes da confirmação do servidor.
 const locallySettledEnds=new Set();
 let publicUnit=null, profileUid=null, profileOpener=null, profileContent='';
+const indexProfiles=new WeakMap();
 let serverOffset=0;
 const gameNow=()=>Date.now()+serverOffset;
 let duel=null,rival=null,frameTime=0,carry=0;
@@ -189,8 +228,8 @@ async function enterRanked(){
     if(id!==community.playerId())return;
     rankedMessage='';rankedState=status;boards.delete(id+'/arena');arenaLogUntil=0;
     void transaction(null).then(drawCompetition);
-    if(tab==='arena')watchRun(run);
-    else note(run.result+' na Arena · '+run.delta+' pontos');
+    if(tab==='arena'&&!run.privateReplay)watchRun(run);
+    else note(run.result+' na Arena · '+run.delta+' pontos'+(run.privateReplay?' · replay reservado.':''));
   }catch(error){if(id===community.playerId()){rankedMessage=error.message;rankedState=null;}}
   finally{rankedBusy=false;if(tab==='arena')updateDuelButton();}
 }
@@ -200,6 +239,8 @@ function raidInfo(){
   return raidClock;
 }
 let modeTickKey='',mode='raid', fightContext='arena', floorPage=null;
+let expeditionDifficulty='padrao',requestingExpedition=false;
+let autoExpedition=false,expeditionAdvanceAt=0;
 let autoTower=false,liveTowerSequence=null,towerAdvanceAt=0;
 function towerVictory(){
   return fightContext==='tower' && duel?.result==='Vitória' && viewingRun?.result==='Vitória' &&
@@ -229,14 +270,15 @@ function switchFight(key){
   ({duel=null,rival=null,viewingRun=null}=savedFights.get(key)??{});
   fightContext=key;frameTime=0;carry=0;
 }
-const arenaReplay={8:{createDuel,stepDuel,finishDuel},7:build69Duel,6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
+const arenaReplay={9:{createDuel,stepDuel,finishDuel},8:build70Duel,7:build69Duel,6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
 function replayRules(run){return arenaReplay[run.physics]??legacyDuel}
 function watchRun(run){
-  if(!run.ranked)mode=run.raid?'raid':run.weekly?'weeklyTower':'tower';
+  if(!run.ranked)mode=run.expedition?'expedition':run.raid?'raid':run.weekly?'weeklyTower':'tower';
   tab=run.ranked?'arena':'modos';
   switchFight(run.ranked?'arena':mode);
   viewingRun=run;rival=null;
   duel=replayRules(run).createDuel(run.left,run.right,run.limit,run.launchSeed);
+  if(run.expedition)applyExpeditionHealth(duel,run.left);
   frameTime=0;carry=0;
   history.replaceState(null,'','#'+tab);renderPanel();
   if(!run.ranked)$('#mode-fight')?.scrollIntoView({block:'start'});
@@ -283,7 +325,9 @@ function duelPanel(panel,challenge=false){
   if(challenge){
     $('#duel-start').hidden=true;$('#duel-train').hidden=true;
     $('#duel-skip').hidden=duel?.result!==null;
-    $('#duel-rival').textContent=(viewingRun.raid?'Raid':viewingRun.weekly?'Torre semanal · Andar '+viewingRun.floor:'Andar '+viewingRun.floor)+(viewingRun.affix?' · '+viewingRun.affix:'')+' · '+viewingRun.right[0].name;
+    $('#duel-rival').textContent=viewingRun.expedition
+      ? 'Encontro '+viewingRun.floor+' · '+viewingRun.name+' · '+WORLDS[viewingRun.world].name
+      : (viewingRun.raid?'Raid':viewingRun.weekly?'Torre semanal · Andar '+viewingRun.floor:'Andar '+viewingRun.floor)+(viewingRun.affix?' · '+viewingRun.affix:'')+' · '+viewingRun.right[0].name;
     paintDuel();return;
   }
   $('#arena-find').hidden=!community?.ready();
@@ -373,7 +417,9 @@ function paintAttacks(canvas,m,balls){
 function paintDuel(){
   const field=$('#duel-field');if(!field)return;
   const bossWorld=Number(/^enemy-(\d+)-5$/.exec(viewingRun?.right?.[0]?.sprite??'')?.[1]);
-  if(bossWorld>=11&&bossWorld<=WORLDS.length)field.dataset.world=String(bossWorld-1);
+  field.toggleAttribute('data-expedition',!!viewingRun?.expedition);
+  if(viewingRun?.expedition)field.dataset.world=String(viewingRun.world);
+  else if(bossWorld>=11&&bossWorld<=WORLDS.length)field.dataset.world=String(bossWorld-1);
   else delete field.dataset.world;
   const outcome=$('#duel-outcome');
   outcome.hidden=!duel?.result;
@@ -418,11 +464,13 @@ function paintDuel(){
     return '<section><small>'+(i?'ADVERSÁRIO':'SUA FORMAÇÃO')+'</small><strong>'+(f?.name??'Equipe eliminada')+'</strong>'+(f?'<progress max="'+f.maxHp+'" value="'+Math.ceil(f.hp)+'"></progress><small>'+Math.ceil(f.hp)+'/'+f.maxHp+' PV'+((f.divineShield?.until>duel.t?f.divineShield.amount:0)+f.shield>0?' · '+Math.ceil((f.divineShield?.until>duel.t?f.divineShield.amount:0)+f.shield)+' de escudo':'')+'</small><b class="collision-power">Dano de colisão · '+damageText(collisionPower(duel,f))+'</b><small>+'+collisionBonus(f.hits)+'% por colisões · antes da defesa e da afinidade</small>':'')+'<small>Reserva · '+(s.team.slice(s.slot+1).map(u=>u.name).join(', ')||'—')+'</small></section>';
   }).join('');
   if($('#duel-teams').innerHTML!==rows)$('#duel-teams').innerHTML=rows;
-  $('#duel-status').textContent=duel.result&&viewingRun?.ranked?
+  $('#duel-status').textContent=duel.result&&viewingRun?.expedition?
+    viewingRun.result+' · '+(duel.t>=viewingRun.limit?'Tempo esgotado':'Combate concluído') :
+    duel.result&&viewingRun?.ranked?
     viewingRun.result+' · '+(viewingRun.delta>0?'+':'')+viewingRun.delta+' pontos'+(viewingRun.trophies?' · +'+viewingRun.trophies+(viewingRun.trophies===1?' troféu':' troféus'):''):duel.result&&viewingRun?
     (viewingRun.result??duel.result)+' · '+int.format(viewingRun.damage)+' dano'+(viewingRun.items?' · +'+viewingRun.items+(viewingRun.items===1?' token de reroll':' tokens de reroll'):'')+(viewingRun.reward?' · +'+int.format(viewingRun.reward)+' ouro':''):
     duel.result??('Em combate · '+Math.floor(duel.t)+' s');
-  $('#duel-log').textContent=duel.events.slice(0,3).join('  •  ');
+  $('#duel-log').textContent=duel.events.filter(text=>!viewingRun?.expedition||!text.startsWith('Tempo esgotado')).slice(0,3).join('  •  ');
 }
 function duelFrame(now){
   if((tab==='arena'||tab==='modos')&&!document.hidden&&duel&&duel.result===null){
@@ -433,7 +481,7 @@ function duelFrame(now){
     }
     if(duel.result!==null){
       if(duel.bossFx?.length)duel.bossEndAt=now;
-      finishTowerPlayback();renderPanel();
+      finishTowerPlayback();renderPanel();if(viewingRun?.expedition){showAway();queuePrime();}
     }else paintDuel();
   }else{
     frameTime=0;
@@ -461,12 +509,22 @@ requestAnimationFrame(duelFrame);
 const community=createCommunity({spriteURL,onChallenge(profile){
   switchFight('arena');rival={name:profile.name,team:profile.team.map(u=>fighter(u,undefined,CHARACTERS[profile.leaderId]))};
   duel=null;tab='arena';history.replaceState(null,'','#arena');startDuel();
-},onSession(data){
+},async onSession(data){
+  clearSecretCatalog();
+  clearCharacterProfile();
+  if(data){
+    const generation=community.generation();
+    await syncSecretCatalog(data.catalog);
+    if(generation!==community.generation())return;
+  }
   loginRequired=false;
+  closePrime();
   locallySettledEnds.clear();
+  itemReroll.uid=null;itemReroll.lockTrait=null;
   const restoreForm=$('#account-restore');
   restoreForm.reset();restoreForm.hidden=true;
   autoTower=false;liveTowerSequence=null;towerAdvanceAt=0;
+  requestingExpedition=false;expeditionDifficulty='padrao';autoExpedition=false;expeditionAdvanceAt=0;
   arenaLogData=null;arenaLogUntil=0;worldBossData=null;worldBossUntil=0;
   boards.clear();shopMessage='';savedFights.clear();floorPage=null;rankedMessage='';rankedRetry=0;rankedState=null;duel=null;rival=null;viewingRun=null;raidClock=null;opponentRequest++;$('#arena-opponents')?.replaceChildren();
   state=data?.state??load()??fresh(Date.now(),crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -529,7 +587,7 @@ let lastObservation=document.hidden?null:Date.now();
 let sentObservation=null;
 let renderedReport='';
 function showAway(){
-  if(connecting())return;
+  if(connecting()||expeditionPlaying()||requestingExpedition)return;
   const dialog=$('#away-dialog'),r=state.awayReports?.[0];
   if(!r){if(dialog.open)dialog.close();renderedReport='';return;}
   if(document.hidden||!document.hasFocus())return;
@@ -555,7 +613,7 @@ function showAway(){
 // próxima luta e traz o estado oficial; o aviso de recruta espera por ela para mostrar o serial global.
 function settleLocally(now){
   const battle=state.pending;
-  if(!community?.ready()||busy||!battle||battle.end>now||battle.boss||battle.towerFloor||state.towerQueued)return;
+  if(!community?.ready()||busy||!battle||battle.end>now||battle.boss||battle.towerFloor||state.towerQueued||battle.sealedEncounter||CHARACTERS[battle.recruit?.id]?.tier===PRIME_TIER)return;
   const entries=advance(state,battle.end,null,1);
   if(!entries.length)return;
   // Uma sincronização que ainda trazia a mesma luta é reaplicada sem repetir avisos.
@@ -611,6 +669,8 @@ function transaction(action,offline=false,confirmedSale=null){
         lastOnlineSyncAt=performance.now();
         const data=await community.game(onlineAction,age);
         if(!data)return;
+        await syncSecretCatalog(data.catalog);
+        if(generation!==community.generation())return;
         sentObservation=observed;
         serverOffset=data.now-Date.now();
         state=data.state;
@@ -627,7 +687,7 @@ function transaction(action,offline=false,confirmedSale=null){
         for(const {end} of data.entries)locallySettledEnds.delete(end);
       }else if(navigator.locks)await navigator.locks.request(saveKey,commit);
       else commit();
-    } finally{busy=false;showAway();}
+    } finally{busy=false;showAway();queuePrime();}
   });
   transactionQueue=next.catch(error=>{
     ok=false;
@@ -699,7 +759,7 @@ function singularRevealed(){
   return singularKnown||Boolean(state.singularDiscovered&&(community?.ready()||location.protocol==='file:'));
 }
 function visibleRarities(){
-  return singularRevealed()?TIERS:TIERS.slice(0,-1);
+  return TIERS.slice(0,singularRevealed()?9:8);
 }
 async function refreshSingularDiscovery(){
   if(singularKnown||location.protocol==='file:'||Date.now()<singularCheckAt)return;
@@ -729,17 +789,20 @@ function renderDex(panel){
       const pct=Math.round(100*u.seen/Math.max(1,u.total)),done=u.seen===u.total;
       return `<div class="mastery-uni ${done?'complete':''}"><header><strong>${esc(u.universe)}</strong><span>${u.seen}/${u.total}${done?' · +5%':''}</span></header><div class="meter"><i style="width:${pct}%"></i></div></div>`;
     }).join('')}</div></article>`;
-  const groups=TIERS.map((tier,i)=>{
+  const indexUids=[];
+  const groups=TIERS.slice(0,9).map((tier,i)=>{
     const list=characters.filter(c=>c.tier===i+1);
     const cards=list.map(c=>{
-      if(!c.count)return `<div class="dex-card missing"><img class="silhouette" src="${spriteURL(spriteFor(c))}" alt=""><strong>???</strong><small>${c.seen?'Já descoberto · 0 cópias':'Não descoberto'}</small></div>`;
+      if(!c.count)return `<div class="dex-card missing"><img class="silhouette" src="art/fighter.png" alt=""><strong>???</strong><small>${c.seen?'Já descoberto · 0 cópias':'Não descoberto'}</small></div>`;
       const u=state.collection.find(u=>u.id===c.id);
-      return `<button class="dex-card" data-profile="${u.uid}">${img(spriteFor(u))}<strong>${unitLabel(u)}</strong><small>${c.count} na coleção · ${c.normal?'Normal':''}${c.normal&&c.shiny?' / ':''}${c.shiny?'Shiny':''}</small><small>${c.worlds.length?'Chance dobrada em '+c.worlds.join(', '):'Mesma chance em todos os mundos'}</small></button>`;
+      indexUids.push(u.uid);
+      return `<button type="button" class="dex-card">${img(spriteFor(u))}<strong>${unitLabel(u)}</strong><small>${c.count} na coleção · ${c.normal?'Normal':''}${c.normal&&c.shiny?' / ':''}${c.shiny?'Shiny':''}</small><small>${c.worlds.length?'Chance dobrada em '+c.worlds.join(', '):'Mesma chance em todos os mundos'}</small></button>`;
     }).join('');
     const reveal=i!==8||singularRevealed();
     return `<section class="card dex-group" data-dex-tier="${i+1}"><h3 class="${reveal?`rar-name rarity-${i+1}`:''}">${reveal?tier:'???'} <small>${list.filter(c=>c.count).length}/${list.length}</small></h3><div class="dex-grid">${cards}</div></section>`;
   }).join('');
   panel.innerHTML=`${masteryCard}<article class="card"><h2>Índice de personagens</h2><p>Todos os ${totals.totalChars} personagens podem aparecer em encontros comuns de qualquer mundo. Dentro da mesma raridade, cada personagem do universo local tem o dobro da chance de um visitante.</p><p>${owned}/${totals.totalChars} na coleção · ${totals.seenChars} descobertos · ${totals.shinyChars} variantes Shiny descobertas</p></article>${groups}<details class="card"><summary>Traits descobertas · ${totals.seenTraits}/${totals.totalTraits}</summary><p>${traits.filter(t=>t.seen).map(t=>t.name).join(' · ')||'Nenhuma trait descoberta.'}</p></details>`;
+  panel.querySelectorAll('.dex-grid button.dex-card').forEach((button,index)=>indexProfiles.set(button,indexUids[index]));
 }
 async function reviewBatch(){
   const units=duplicateSellCandidates(state,{includeCommonTraits:bulkCommon}).slice(0,200);
@@ -788,9 +851,19 @@ function strengthLabels(power,level,projected){
   const current=`<span class="power-pill">Força atual ${int.format(power)}${suffix}</span>`;
   return level>=MAX_LEVEL?current:current+` <span class="power-pill">Força no Nv. ${MAX_LEVEL} · ${int.format(projected)}</span>`;
 }
+function clearCharacterProfile(){
+  const dialog=$('#character-profile');
+  if(dialog.open)dialog.close();
+  $('#profile-content').replaceChildren();
+  publicUnit=null;profileUid=null;profileOpener=null;profileContent='';
+}
 function renderProfile(){
   const unit=publicUnit??copy(profileUid);
-  if(!unit){$('#character-profile').close();return;}
+  const character=unit&&Object.hasOwn(CHARACTERS,unit.id)?CHARACTERS[unit.id]:null;
+  if(!character||character.tier>=9&&(publicUnit||!hiddenCards.has(unit.id))){
+    clearCharacterProfile();
+    return false;
+  }
   const inTeam=state.team.includes(unit.uid);
   const mastery=publicUnit?null:dexMastery(state);
   const stats=fighter(unit,undefined,inTeam?card(state.leader):null,false,mastery);
@@ -805,9 +878,6 @@ function renderProfile(){
   const duplicates=publicUnit?[]:state.collection.filter(u=>u.id===unit.id&&u.uid!==unit.uid&&!state.team.includes(u.uid)&&!u.locked);
   const essence=state.items?.essence??0;
   const xpTomes=state.items?.xpTome??0;
-  const catalysts=state.items?.catalyst??0;
-  const traitLocks=state.items?.traitLock??0;
-  const pity=state.traitPity??0;
   const awakenHtml=!publicUnit?`<div class="awaken-box"><h3>Despertar ${stars?'★'.repeat(stars):'☆'} (${stars}/${MAX_STARS})</h3>
     <p class="caption">Cada estrela concede +4% em todos os atributos${stars>=5?' · Bônus ★5 ativo (+5% Velocidade).':' (+5% Velocidade extra em ★5).'}</p>
     ${nextAwaken?`<p class="caption">Próxima estrela (★${nextAwaken.next}): <b>${int.format(nextAwaken.gold)} ouro</b> + 1 cópia ou <b>${nextAwaken.essence} Essência(s)</b> (você tem ${essence}).</p>
@@ -834,19 +904,18 @@ function renderProfile(){
       <p class="caption">${int.format(unit.xp)} XP total</p>
       ${!publicUnit&&xp.required?`<button type="button" class="ghost" data-use-xp-tome="${unit.uid}" ${xpTomes<1?'disabled':''}>Usar Tomo de XP (+250.000 XP) · ${xpTomes} disp.</button>`:''}
       <h3>Habilidade</h3><p><b>${stats.skill}</b><br>${SKILL_EFFECTS[stats.kind]}</p>
+      ${!publicUnit&&community.ready()&&(state.primeScenes?.[unit.id]||hiddenCards.get(unit.id)?.card.tier===9)?`<button type="button" class="ghost" data-prime-replay="${esc(unit.id)}">Rever cutscene</button>`:''}
       ${stats.signatureAssist?'<p class="caption">Na Arena, também usa esta habilidade como assistência quando está na reserva.</p>':''}
       <h3>Efeito como líder</h3><p>${stats.leader}</p>
     </section>
     <section class="card"><h3>Trait</h3><p>${names.join(' + ')||'Sem Trait'}</p>${trait?`<p>${trait.rarity} · 1 em ${int.format(trait.odds)} recrutáveis</p>`:''}
-      ${!publicUnit?`<p>Tokens de reroll · <b>${state.traitItems??0}</b> · Catalisadores · <b>${catalysts}</b> · Selos de Trava · <b>${traitLocks}</b></p>
-        <div class="pity-bar"><small>Garantia (Pity) para Trait Mítica+: <b>${pity}/${TRAIT_PITY_LIMIT}</b></small><div class="meter"><i style="width:${Math.min(100,Math.round(100*pity/TRAIT_PITY_LIMIT))}%"></i></div></div>
-        <div class="reroll-opts"><label><input type="checkbox" id="reroll-catalyst" ${catalysts<1?'disabled':''}> Usar Catalisador (3× multi-trait, Rara+)</label></div>
-        ${[0,1].map(slot=>{
-          const cur=slotTraits(unit,slot);
-          return `<section class="trait-loadout"><b>Slot ${'AB'[slot]}${slot===(unit.activeSlot??0)?' · equipado':''}</b><p>${cur.join(' + ')||'Vazio'}</p>${cur.length>1?`<small>Combinação por token: ≈ 1 em ${int.format(Math.round(1/loadoutChance(cur)))}</small><br>`:''}
-          ${cur.length&&traitLocks>0?`<label class="caption">Travar trait (1 Selo): <select data-lock-select="${slot}"><option value="">Não travar</option>${cur.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></label><br>`:''}
-          <button data-slot-action="reroll" data-slot="${slot}" ${!(state.traitItems>0)?'disabled':''}>Rolar · 1 token</button> <button data-slot-action="equipTraitSlot" data-slot="${slot}" ${!cur.length||slot===(unit.activeSlot??0)?'disabled':''}>Equipar</button></section>`;
-        }).join('')}`:''}
+      ${!publicUnit?`<button class="ghost" data-open-reroll="${esc(unit.uid)}">Rolar Traits em Itens</button>`:' '}
+      ${!publicUnit?[0,1].map(slot=>{
+        const cur=slotTraits(unit,slot);
+        return `<section class="trait-loadout"><b>Slot ${'AB'[slot]}${slot===(unit.activeSlot??0)?' · equipado':''}</b><p>${cur.join(' + ')||'Vazio'}</p>
+          ${cur.length>1?`<small>Combinação por token: ≈ 1 em ${int.format(Math.round(1/loadoutChance(cur)))}</small><br>`:''}
+          <button data-slot-action="equipTraitSlot" data-slot="${slot}" ${!cur.length||slot===(unit.activeSlot??0)?'disabled':''}>Equipar</button></section>`;
+      }).join(''):''}
       ${names.includes('Made in Heaven')&&names.includes('Voto de Nen')?`<p>Combo · ${unit.nen?'+112% dano · 2 vagas':'+50% dano · 1 vaga'}</p>`:''}
       ${!publicUnit&&names.includes('Voto de Nen')?`<button class="ghost" data-nen="${unit.uid}" ${inTeam&&!unit.nen&&formationCost(state)>=4?'disabled':''}>${unit.nen?'Desativar Última Aposta':inTeam&&formationCost(state)>=4?'Libere uma vaga para ativar':'Ativar Última Aposta'}</button>`:''}
       ${bonuses.length?`<ul>${bonuses.map(bonus=>`<li>${bonus}</li>`).join('')}</ul>`:''}
@@ -855,9 +924,11 @@ function renderProfile(){
       ${unit.shiny?'<p class="caption">Shiny concede +12% a PV, Ataque, Magia, Defesa e Resistência.</p>':''}
     </section>
   </div>`;
-  if(content===profileContent)return;
-  profileContent=content;
-  $('#profile-content').innerHTML=content;
+  if(content!==profileContent){
+    profileContent=content;
+    $('#profile-content').innerHTML=content;
+  }
+  return true;
 }
 
 // Keep the same form controls mounted while battles and settings requests finish.
@@ -1128,11 +1199,98 @@ function fmtMilestoneReward(m){
   if(m.items?.traitLock)parts.push(`+${m.items.traitLock} selo(s) trava`);
   return parts.join(' · ');
 }
+function expeditionPlaying(){
+  return fightContext==='expedition'&&duel?.result===null;
+}
+function advanceExpeditionAutomatically(now){
+  const run=state.expedition?.run;
+  if(!autoExpedition||tab!=='modos'||mode!=='expedition'||document.hidden||!document.hasFocus()||
+    requestingExpedition||expeditionPlaying()||!community.ready()||document.querySelector('dialog[open]')){
+    expeditionAdvanceAt=0;
+    return;
+  }
+  if(run?.status!=='camp'||run.floor%CAMP_INTERVAL===0)return;
+  if(!expeditionAdvanceAt)expeditionAdvanceAt=now+2500;
+  if(now>=expeditionAdvanceAt)void expeditionCommand('expeditionFight');
+}
+async function expeditionCommand(type,index){
+  if(requestingExpedition||duel?.result===null||!community.ready())return;
+  requestingExpedition=true;
+  expeditionAdvanceAt=0;
+  const account=community.generation();
+  const progress=state.expedition;
+  const run=progress?.run;
+  const floor=run?.status==='camp'?run.floor+1:run?.floor;
+  try{
+    const ok=await transaction({type,index,floor,difficulty:expeditionDifficulty,sequence:progress?.sequence??0});
+    if(account!==community.generation())return;
+    if(!ok){autoExpedition=false;note('A Expedição mudou ou a ação está indisponível. Confira o estado da tentativa.');return;}
+    if(type==='expeditionFight'&&tab==='modos'&&mode==='expedition')watchRun(state.expedition.run.replay);
+    if(type==='expeditionStart'){
+      savedFights.delete('expedition');
+      if(fightContext==='expedition'){duel=null;viewingRun=null;}
+    }
+    if(!['camp','ready'].includes(state.expedition?.run?.status))autoExpedition=false;
+  }finally{
+    if(account===community.generation()){
+      requestingExpedition=false;
+      if(tab==='modos'&&mode==='expedition')renderPanel();
+      queuePrime();
+    }
+  }
+}
+function renderExpedition(){
+  const progress=state.expedition,run=progress?.run;
+  const active=run?.status==='camp'||run?.status==='ready';
+  const playing=duel?.result===null;
+  const blocked=playing||requestingExpedition||!community.ready();
+  const attempts=progress?.day===raidInfo().day?progress.attempts:{};
+  const ready=state.team.length&&state.team.every(uid=>readyAt(state,uid)<=gameNow());
+  const locked=(state.unlocked??0)<EXPEDITION_UNLOCK;
+  const difficulty=active?run.difficulty:expeditionDifficulty;
+  const floor=active?run.floor+(run.status==='camp'?1:0):1;
+  const remaining=EXPEDITION_ATTEMPTS-(attempts[difficulty]??0);
+  const percent=new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:5});
+  const variants=Object.entries(EXPEDITION_DIFFICULTIES).map(([key,d])=>
+    '<option value="'+key+'" '+(key===difficulty?'selected':'')+'>'+d.name+' · '+(EXPEDITION_ATTEMPTS-(attempts[key]??0))+'/'+EXPEDITION_ATTEMPTS+'</option>'
+  ).join('');
+  const camp=run?.status==='camp'&&run.floor%CAMP_INTERVAL===0&&run.campUsedAt!==run.floor;
+  const party=active&&!playing?'<ul class="expedition-party">'+run.party.map((f,i)=>{
+    const hp=Math.ceil(f.hp*run.health[i]);
+    return '<li><span>'+f.name+' · '+int.format(hp)+' / '+int.format(f.hp)+' PV</span>'+
+      (camp?'<button class="ghost" data-expedition-rest="'+i+'" '+(blocked||run.health[i]>=1?'disabled':'')+'>'+(hp?'Curar':'Reviver')+'</button>':'')+'</li>';
+  }).join('')+'</ul>':'';
+  const reward=run?.replay?.recruit;
+  const result=run?.replay?.result==='Vitória'
+    ? (reward&&CHARACTERS[reward.id]?'<p role="status">Recrutado · <strong>'+CHARACTERS[reward.id].name+(reward.shiny?' · Shiny':'')+'</strong></p>':'')
+    :run?.status==='lost'?'<p role="status">Tentativa encerrada no encontro '+run.floor+'.</p>':'';
+  const status=run?.status==='complete'?'<p role="status">Expedição concluída · '+EXPEDITION_FLOORS+'/'+EXPEDITION_FLOORS+' encontros.</p>':
+    run?.status==='left'?'<p role="status">Tentativa abandonada.</p>':'';
+  const controls=active?'<button class="primary" data-expedition-command="expeditionFight" '+(blocked?'disabled':'')+'>Lutar no encontro '+floor+'</button> '+
+    '<button class="ghost" data-expedition-command="expeditionLeave" '+(blocked?'disabled':'')+'>Abandonar tentativa</button>':
+    '<button class="primary" data-expedition-command="expeditionStart" '+(blocked||locked||!ready||remaining<=0?'disabled':'')+'>Iniciar tentativa</button>';
+  const autoControl=active?'<button id="expedition-auto" class="ghost" aria-pressed="'+autoExpedition+'">'+
+    (autoExpedition?'Pausar entre encontros':'Ativar avanço automático')+'</button>':'';
+  const replay=run?.replay&&!playing?'<button id="expedition-replay" class="ghost" '+(blocked?'disabled':'')+'>Rever último encontro</button>':'';
+  const campHint=camp&&!playing?'<p class="caption">Acampamento · escolha um aliado para curar '+percent.format(CAMP_HEAL)+' dos PV máximos ou reviver com '+percent.format(CAMP_REVIVE)+' dos PV. Inicie a próxima luta quando estiver pronto.</p>':'';
+  const info=$('#mode-info');
+  const html='<article class="card"><h2>Expedição</h2><p class="caption">Até '+EXPEDITION_FLOORS+' encontros · um recruta a cada vitória. Termine o combate em até 90 s eliminando a equipe inimiga. A formação e as Traits ficam registradas ao iniciar.</p>'+
+    '<p class="caption">Após uma vitória, sobreviventes recuperam '+percent.format(PASSIVE_HEAL)+' dos PV máximos. Você pode sair do jogo e voltar entre os encontros. As tentativas renovam às 12h de Brasília.</p>'+
+    (!community.ready()?'<p>Entre na sua conta para jogar.</p>':locked?'<p>Libera ao chegar ao mundo 10.</p>':!ready&&!active?'<p>Prepare a formação e aguarde a recuperação para entrar.</p>':'')+
+    '<label>Dificuldade <select id="expedition-difficulty" '+(active||requestingExpedition?'disabled':'')+'>'+variants+'</select></label>'+
+    (playing||requestingExpedition?'':status+result+campHint+party)+controls+' '+autoControl+' '+replay+
+    '<p>Sorte do encontro '+floor+' · <strong>'+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(luckMultiplier(floor,difficulty))+'×</strong></p></article>';
+  if(info.lastContent!==html){info.innerHTML=html;info.lastContent=html;}
+  const fight=$('#mode-fight');
+  if(viewingRun?.expedition)duelPanel(fight,true);else fight.replaceChildren();
+  fight.querySelector('.tower-followup')?.remove();
+}
 function renderModes(panel){
   if(!panel.querySelector('#modes-nav')){
-    panel.innerHTML='<nav id="modes-nav" class="community-tabs" aria-label="Modos de jogo"><button class="ghost" data-game-mode="raid">Raid</button><button class="ghost" data-game-mode="tower">Torre infinita</button><button class="ghost" data-game-mode="weeklyTower">Torre semanal</button></nav><div id="mode-info"></div><div id="mode-fight"></div>';
+    panel.innerHTML='<nav id="modes-nav" class="community-tabs" aria-label="Modos de jogo"><button class="ghost" data-game-mode="raid">Raid</button><button class="ghost" data-game-mode="tower">Torre infinita</button><button class="ghost" data-game-mode="weeklyTower">Torre semanal</button><button class="ghost" data-game-mode="expedition">Expedição</button></nav><div id="mode-info"></div><div id="mode-fight"></div>';
   }
   for(const button of panel.querySelectorAll('[data-game-mode]'))button.setAttribute('aria-pressed',button.dataset.gameMode===mode);
+  if(mode==='expedition'){renderExpedition();return;}
   const daily=raidInfo(),wt=weeklyTowerToday(gameNow()),next=(state.towerCleared??0)+1;
   const used=state.raid?.day===daily.day?state.raid.attempts:0;
   const bestToday=used?state.raid.bestDamage:0;
@@ -1216,6 +1374,62 @@ function renderModes(panel){
     if(controls.lastContent!==html){controls.innerHTML=html;controls.lastContent=html;}
   }else fight.querySelector('.tower-followup')?.remove();
 }
+const itemReroll={uid:null,slot:0,catalyst:false,lockTrait:null};
+let itemRollBusy=false,rerollProtectionOpen=false;
+function renderItemReroll(){
+  const unit=copy(itemReroll.uid)??state.collection[0];
+  if(!unit)return '<article class="card"><h2>Rolar Traits</h2><p>Recrute um personagem para começar.</p></article>';
+  itemReroll.uid=unit.uid;
+  const {slot}=itemReroll;
+  const names=slotTraits(unit,slot),protection=state.rerollProtection??[];
+  if(!names.includes(itemReroll.lockTrait)||(state.items?.traitLock??0)<1)itemReroll.lockTrait=null;
+  if((state.items?.catalyst??0)<1)itemReroll.catalyst=false;
+  return `<article class="card"><h2>Rolar Traits</h2>
+    <div class="inline-fields">
+      <label>Personagem <select id="item-reroll-unit">${state.collection.map(u=>`<option value="${esc(u.uid)}" ${u.uid===unit.uid?'selected':''}>${esc(CHARACTERS[u.id]?.name??'Personagem')} ${serial(u)}${u.shiny?' ✦':''}</option>`).join('')}</select></label>
+      <label>Slot <select id="item-reroll-slot">${[0,1].map(n=>`<option value="${n}" ${n===slot?'selected':''}>${'AB'[n]}${n===(unit.activeSlot??0)?' · equipado':''}</option>`).join('')}</select></label>
+    </div>
+    <p>Traits atuais · <b>${names.join(' + ')||'Vazio'}</b></p>
+    <p class="caption">${int.format(state.traitItems??0)} tokens · Garantia Mítica+ ${state.traitPity??0}/${TRAIT_PITY_LIMIT}</p>
+    <div class="reroll-opts">
+      <label><input id="item-reroll-catalyst" type="checkbox" ${itemReroll.catalyst?'checked':''} ${(state.items?.catalyst??0)<1?'disabled':''}> Usar Catalisador (${state.items?.catalyst??0})</label>
+      <label>Selo de Trava (${state.items?.traitLock??0}) <select id="item-reroll-lock" ${!names.length||(state.items?.traitLock??0)<1?'disabled':''}><option value="">Sem selo</option>${names.map(t=>`<option ${t===itemReroll.lockTrait?'selected':''}>${esc(t)}</option>`).join('')}</select></label>
+    </div>
+    <button type="button" class="primary" data-item-reroll ${itemRollBusy||!(state.traitItems>0)?'disabled':''}>Rolar · 1 token</button>
+    <details id="reroll-protection" ${rerollProtectionOpen?'open':''}><summary>Traits que pedem confirmação</summary>
+      <p class="caption">Você só confirma quando a rolagem puder substituir uma Trait marcada. O Selo preserva a Trait que você travou.</p>
+      <div class="reroll-opts">${TRAITS.map(t=>`<label><input type="checkbox" data-protect-trait value="${esc(t.name)}" ${protection.includes(t.name)?'checked':''}> ${esc(t.name)}</label>`).join('')}</div>
+      <button type="button" class="ghost" data-save-reroll-protection>Salvar proteção</button>
+    </details></article>`;
+}
+async function rerollFromItems(){
+  const {uid,slot,catalyst:useCatalyst,lockTrait}=itemReroll,unit=copy(uid);
+  if(itemRollBusy||!unit||!(state.traitItems>0))return;
+  const confirmedTraits=protectedRerollTraits(state,unit,slot,lockTrait);
+  if(confirmedTraits.length&&!confirm('Substituir '+confirmedTraits.join(' + ')+' no slot '+('AB'[slot])+'?'))return;
+  itemRollBusy=true;
+  $('[data-item-reroll]').disabled=true;
+  try{
+    const ok=await transaction({type:'reroll',uid,slot,roll:state.traitRolls??0,useCatalyst,lockTrait,confirmedTraits});
+    if(ok)note('Slot '+('AB'[slot])+' · '+slotTraits(copy(uid)??unit,slot).join(' + '));
+  }finally{
+    itemRollBusy=false;
+    if(tab==='itens')renderPanel();
+  }
+}
+document.addEventListener('change',event=>{
+  const {id,value,checked}=event.target;
+  if(id==='item-reroll-unit'){itemReroll.uid=value;itemReroll.lockTrait=null;}
+  else if(id==='item-reroll-slot'){itemReroll.slot=Number(value);itemReroll.lockTrait=null;}
+  else if(id==='item-reroll-lock')itemReroll.lockTrait=value||null;
+  else if(id==='item-reroll-catalyst')itemReroll.catalyst=checked;
+  else return;
+  if(id==='item-reroll-unit'||id==='item-reroll-slot')renderPanel();
+});
+document.addEventListener('toggle',event=>{
+  if(event.target.id==='reroll-protection')rerollProtectionOpen=event.target.open;
+},true);
+
 function enemyPortrait(sprite,name){return `<span class="enemy-portrait"><img src="${spriteURL(sprite)}" alt="${name}"></span>`;}
 function renderPanel(){
   document.documentElement.classList.toggle('connecting-account',Boolean(connecting()));
@@ -1256,14 +1470,14 @@ function renderPanel(){
     const now=gameNow();
     const hasRec=(state.partyRecovery??0)>now||Object.values(state.recovery??{}).some(t=>t>now);
     const inv=[
-      {name:'Token de reroll',qty:state.traitItems??0,desc:'Rola as traits de um slot na ficha do personagem.',action:'<button class="primary" data-tab="colecao">Abrir coleção</button>'},
+      {name:'Token de reroll',qty:state.traitItems??0,desc:'Use no painel de Traits acima.',action:''},
       {name:'Essência de Despertar',qty:it.essence??0,desc:'Substitui cópias duplicadas para despertar personagens até ★5.',action:'<button class="ghost" data-tab="colecao">Despertar na ficha</button>'},
       {name:'Catalisador de Trait',qty:it.catalyst??0,desc:'Triplica a chance de 2–3 traits e garante raridade Rara+ no reroll.',action:''},
       {name:'Selo de Trava de Trait',qty:it.traitLock??0,desc:'Mantém 1 trait escolhida fixa durante um reroll no slot.',action:''},
       {name:'Tomo de XP',qty:it.xpTome??0,desc:'Concede +250.000 XP instantâneo na ficha de qualquer personagem.',action:'<button class="ghost" data-tab="colecao">Usar na ficha</button>'},
       {name:'Elixir de Recuperação',qty:it.elixir??0,desc:'Zera imediatamente o tempo de recuperação da equipe.',action:`<button type="button" class="primary" id="use-elixir" ${(it.elixir??0)<1||!hasRec?'disabled':''}>${hasRec?'Usar Elixir agora':'Equipe recuperada'}</button>`},
     ];
-    panel.innerHTML=`<article class="card"><h2>Inventário de Itens</h2><p class="caption">Itens consumíveis usados na ficha do personagem ou para acelerar o endgame.</p>
+    panel.innerHTML=`${renderItemReroll()}<article class="card" style="margin-top:14px"><h2>Inventário de Itens</h2><p class="caption">Itens consumíveis usados na ficha do personagem ou para acelerar o endgame.</p>
       <div class="items-grid">${inv.map(x=>`<div class="item-box"><header><h3>${x.name}</h3><span class="item-qty">×${int.format(x.qty)}</span></header><p class="caption">${x.desc}</p>${x.action}</div>`).join('')}</div></article>
       <article class="card" style="margin-top:14px"><h2>Mercado Semanal de Ouro</h2><p class="caption">Troque ouro excedente por recursos de endgame. Estoque renova toda segunda às 12h · Saldo: <b>${int.format(state.gold)} ouro</b>.</p>
       <div class="shop-grid">${GOLD_SHOP.map(item=>{
@@ -1471,8 +1685,7 @@ function drawScene(now){
 function openUnit(uid,button){
   if(!copy(uid))return;
   publicUnit=null;profileUid=uid;profileOpener=button;
-  renderProfile();
-  if(!$('#character-profile').open)$('#character-profile').showModal();
+  if(renderProfile()&&!$('#character-profile').open)$('#character-profile').showModal();
 }
 function pulse(node,cls){
   if(!node)return;
@@ -1482,6 +1695,11 @@ function pulse(node,cls){
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
+  if(tab==='indice'&&b.closest('#panel')){
+    const uid=indexProfiles.get(b);
+    if(uid)openUnit(uid,b);
+    return;
+  }
   if(b.dataset.world!==undefined){
     const index=Number(b.dataset.world);
     if(!b.disabled && index!==(state.destination??state.world??0))void transaction({type:'world',index});
@@ -1511,6 +1729,7 @@ document.addEventListener('click',e=>{
     }
     return;
   }
+  if(b.dataset.primeReplay){void playPrime(b.dataset.primeReplay);return;}
   if(b.dataset.autosellPreset!==undefined){
     const tiers=b.dataset.autosellPreset?b.dataset.autosellPreset.split(',').map(Number):[];
     void transaction({type:'autoSell',enabled:tiers.length>0,tiers});
@@ -1590,6 +1809,10 @@ document.addEventListener('click',e=>{
       if(ok&&formationSlots(state)[slot]===uid&&tab==='colecao'){pickSlot=null;tab='formacao';history.replaceState(null,'','#formacao');renderPanel();}
     });
   }
+  if(b.id==='expedition-auto'){autoExpedition=!autoExpedition;expeditionAdvanceAt=0;renderPanel();return;}
+  if(b.dataset.expeditionCommand){void expeditionCommand(b.dataset.expeditionCommand);return;}
+  if(b.dataset.expeditionRest!==undefined){void expeditionCommand('expeditionRest',Number(b.dataset.expeditionRest));return;}
+  if(b.id==='expedition-replay'&&state.expedition?.run?.replay&&duel?.result!==null){watchRun(state.expedition.run.replay);return;}
   if(b.dataset.action==='tower')void enterChallenge('tower');
   if(b.dataset.action==='weeklyTower')void enterChallenge('weeklyTower');
   if(b.id==='raid-start')void enterChallenge('raid');
@@ -1604,24 +1827,38 @@ document.addEventListener('click',e=>{
   if(b.id==='duel-skip'&&duel?.result===null){
     if(viewingRun)replayRules(viewingRun).finishDuel(duel);
     else while(duel.result===null)advanceFriendlyDuel();
-    finishTowerPlayback();renderPanel();
+    finishTowerPlayback();renderPanel();if(viewingRun?.expedition){showAway();queuePrime();}
     $('#duel-outcome').scrollIntoView({block:'nearest'});
   }
-  if(b.dataset.slotAction){
+  if(b.dataset.openReroll){
+    itemReroll.uid=b.dataset.openReroll;
+    $('#character-profile').close();
+    tab='itens';history.replaceState(null,'','#itens');renderPanel();
+    return;
+  }
+  if('itemReroll' in b.dataset){
+    void rerollFromItems();
+    return;
+  }
+  if('saveRerollProtection' in b.dataset){
+    const traits=[...document.querySelectorAll('[data-protect-trait]:checked')].map(input=>input.value);
+    rerollProtectionOpen=true;
+    void transaction({type:'setRerollProtection',traits}).then(ok=>{if(ok)note('Proteção de Traits salva.');});
+    return;
+  }
+  if(b.dataset.slotAction==='equipTraitSlot'){
     const unit=copy(profileUid),slot=Number(b.dataset.slot);
-    if(!unit||publicUnit)return;
-    const type=b.dataset.slotAction,names=slotTraits(unit,slot);
-    const useCatalyst=type==='reroll'&&Boolean($('#reroll-catalyst')?.checked);
-    const lockTrait=type==='reroll'?($(`[data-lock-select="${slot}"]`)?.value||null):null;
-    const extras=[useCatalyst?'1 Catalisador':null,lockTrait?`1 Selo travando ${lockTrait}`:null].filter(Boolean);
-    if(type==='reroll'&&!confirm('Gastar 1 token'+(extras.length?' + '+extras.join(' + '):'')+' para rolar o slot '+('AB'[slot])+'? Conteúdo atual: '+(names.join(' + ')||'vazio')+'.'))return;
-    void transaction({type,slot,uid:unit.uid,roll:state.traitRolls??0,useCatalyst,lockTrait});
+    if(unit&&!publicUnit)void transaction({type:'equipTraitSlot',slot,uid:unit.uid});
   }
   if(b.dataset.action==='boss')void transaction({type:'boss'});
   if(b.dataset.upgrade)void transaction({type:'upgrade',id:b.dataset.upgrade});
   if(b.dataset.publicUnit){
-    publicUnit=JSON.parse(b.dataset.publicUnit);profileUid=null;profileOpener=b;
-    renderProfile();$('#character-profile').showModal();
+    let candidate;
+    try{candidate=JSON.parse(b.dataset.publicUnit);}catch{return;}
+    const character=candidate&&Object.hasOwn(CHARACTERS,candidate.id)?CHARACTERS[candidate.id]:null;
+    if(!character||character.tier>=9)return;
+    publicUnit=candidate;profileUid=null;profileOpener=b;
+    if(renderProfile()&&!$('#character-profile').open)$('#character-profile').showModal();
   }
   if(b.dataset.profile)openUnit(b.dataset.profile,b);
   if(b.dataset.marker&&e.detail===0)openUnit(b.dataset.marker,b);
@@ -1738,6 +1975,72 @@ addEventListener('focus',()=>{
   observe();
   if(!community.active())void transaction(null,true);
 });
+const primeDialog=$('#prime-dialog'),primeVideo=$('#prime-video'),primeStatus=$('#prime-video-status');
+let primeLoading=null,primeVideoURL=null;
+const attemptedPrime=new Set();
+function closePrime(){
+  primeLoading?.abort();
+  primeLoading=null;
+  primeVideo.pause();
+  primeVideo.removeAttribute('src');
+  primeVideo.load();
+  if(primeVideoURL)URL.revokeObjectURL(primeVideoURL);
+  primeVideoURL=null;
+  if(primeDialog.open)primeDialog.close();
+}
+async function playPrime(id,automatic=false,reportEnd){
+  if(primeLoading||primeDialog.open||!community.ready()||!(state.primeScenes?.[id]||!automatic&&hiddenCards.get(id)?.card.tier===9)||
+    !state.collection.some(u=>u.id===id))return;
+  const request=new AbortController(),generation=community.generation();
+  primeLoading=request;
+  primeStatus.textContent='Carregando cutscene…';
+  primeDialog.showModal();
+  try{
+    const blob=await community.primeVideo(id,request.signal);
+    if(request.signal.aborted||generation!==community.generation())return;
+    if(automatic){
+      const claimed=await transaction({type:'watchPrime',id,reportEnd});
+      if(request.signal.aborted||generation!==community.generation())return;
+      if(!claimed){closePrime();return;}
+    }
+    primeVideoURL=URL.createObjectURL(blob);
+    primeVideo.src=primeVideoURL;
+    primeStatus.textContent='';
+    await primeVideo.play().catch(()=>{if(!request.signal.aborted)primeStatus.textContent='Toque em reproduzir para assistir.';});
+  }catch(error){
+    if(!request.signal.aborted)primeStatus.textContent=error.message;
+  }finally{
+    if(primeLoading===request)primeLoading=null;
+  }
+}
+document.addEventListener('change',event=>{
+  const input=event.target;
+  if(input.id==='expedition-difficulty'&&Object.hasOwn(EXPEDITION_DIFFICULTIES,input.value)){
+    expeditionDifficulty=input.value;
+    renderPanel();
+  }
+});
+function queuePrime(){
+  if(!community.ready()||document.hidden||!document.hasFocus()||primeDialog.open||primeLoading||requestingExpedition||expeditionPlaying())return;
+  const playback=fightContext==='expedition'?{duel,viewingRun}:savedFights.get('expedition');
+  const rewardInReplay=playback?.duel?.result===null?playback.viewingRun?.recruit?.uid:null;
+  if($('#character-profile').open&&!$('#away-dialog').open)return;
+  const report=state.awayReports?.[0];
+  if(report&&!$('#away-dialog').open)return;
+  const pending=Object.entries(state.primeScenes??{}).find(([id,scene])=>{
+    if(scene.seen!==false||attemptedPrime.has(community.generation()+':'+id)||!state.collection.some(u=>u.id===id))return false;
+    if(scene.uid===rewardInReplay||state.awayWindow?.recruitUids?.includes(scene.uid))return false;
+    return !report||report.recruitUids?.includes(scene.uid);
+  });
+  if(!pending)return;
+  const id=pending[0];
+  attemptedPrime.add(community.generation()+':'+id);
+  void playPrime(id,true,report?.end);
+}
+$('#prime-close').onclick=()=>{closePrime();queuePrime();};
+primeDialog.addEventListener('cancel',event=>{event.preventDefault();closePrime();queuePrime();});
+primeVideo.addEventListener('ended',()=>{closePrime();queuePrime();});
+primeVideo.addEventListener('error',()=>{if(primeVideoURL)primeStatus.textContent='O vídeo não pôde ser reproduzido.';});
 $('#away-dialog').addEventListener('cancel',event=>{event.preventDefault();$('#away-continue').click();});
 $('#away-continue').addEventListener('click',()=>{const report=state.awayReports?.[0];if(report)void transaction({type:'dismissAway',end:report.end});});
 if(!initialSave&&!storageIssue&&!community?.active()&&location.protocol==='file:'){
@@ -1778,7 +2081,8 @@ setInterval(()=>{
   if(tab==='arena')updateDuelButton();
   if(tab==='modos'){
     updateTowerAdvance(now);
-    const nextKey=raidInfo().day+state.team.some(uid=>readyAt(state,uid)<=now)+requestingRun;
+    advanceExpeditionAutomatically(now);
+    const nextKey=raidInfo().day+state.team.map(uid=>readyAt(state,uid)<=now).join(',')+requestingRun;
     if(modeTickKey!==nextKey){modeTickKey=nextKey;renderModes($('#panel'));}
   }
   if(tab==='formacao')document.querySelectorAll('[data-recovery]').forEach(el=>{

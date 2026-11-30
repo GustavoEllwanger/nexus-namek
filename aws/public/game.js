@@ -1,3 +1,4 @@
+import {AVULSOS,AV_BASICS,AV_BARRAGES,primeKits,primeDescription,PRIME_TIER,PRIME_CHANCE} from './build71-kits.js';
 import {dailyCycle,weeklyCycle,ARENA_SHOP,GOLD_SHOP} from './community-rules.js';
 import {createDuel,finishDuel,bossKits} from './duel.js';
 import { Combate, affinity } from './engine.js';
@@ -160,7 +161,7 @@ export const worldOf = state=>WORLDS[state.world??0];
 export const MAX_LEVEL=WORLDS.length*10;
 export const levelCap = state=>Math.min(MAX_LEVEL,10*(1+(state.unlocked??0)));
 export const COLORS = {Verde:'#71dd9f',Laranja:'#ffab68',Amarelo:'#f5d66c',Azul:'#83baff',Branco:'#ecebff',Roxo:'#cc95ff',Rosa:'#f592bc',Preto:'#a8a2be',Vermelho:'#ff8290',Turquesa:'#70e1da',Dourado:'#ffe28a'};
-export const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular'];
+export const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular','Prime'];
 // PV, ataque, magia, defesa, resistência e velocidade no nível 1, antes da função.
 // Degrau de +22% a +30% por raridade, garantindo Tier N Normal < Tier N Shiny (+12%) < Tier N+1 Normal.
 const baseStats = [
@@ -172,13 +173,11 @@ const baseStats = [
   [290, 58, 58, 35, 35, 112],
   [370, 74, 74, 44, 44, 116],
   [480, 96, 96, 58, 58, 120],
-  [590, 118, 118, 71, 71, 124]
+  [590, 118, 118, 71, 71, 124],
+  [740, 148, 148, 89, 89, 130]
 ];
 const roles = {Combatente:[.10,.25,-.15,0,0,0],Guardião:[.25,-.10,0,.25,.15,0],Mágico:[-.15,0,.30,0,.10,0],Suporte:[0,-.15,.15,0,.15,.05]};
 const roster = [
-  ['dio-over-heaven','DIO Over Heaven',9,'Roxo','Combatente','singular_dio','Sobrescrita da Realidade',['Equipe',{attack:18,magic:12}],'ap-dio-over-heaven','JoJo'],
-  ['goku-xeno-limite-rompido','Goku Xeno',9,'Vermelho','Mágico','singular_xeno','Kamehameha do Limite Rompido',['Equipe',{magic:20,speed:8}],'ap-goku-xeno-limite-rompido','Dragon Ball'],
-  ['saitama-eco-do-futuro','Saitama · Eco do Futuro',9,'Dourado','Combatente','singular_saitama','Soco de Dois Tempos',['Equipe',{attack:20,hp:12}],'ap-saitama-eco-do-futuro','One Punch Man'],
   ["ainz","Ainz Ooal Gown",8,"Preto","Mágico","ov_ainz","Fallen Down",["Overlord",{"magic":18}],"ap-ainz","Overlord"],
   ["albedo","Albedo",7,"Branco","Guardião","ov_albedo","Guarda de Nazarick",["Overlord",{"defense":15}],"ap-albedo","Overlord"],
   ["shalltear","Shalltear Bloodfallen",7,"Vermelho","Combatente","ov_shalltear","Spuit Lance",["Overlord",{"attack":15}],"ap-shalltear","Overlord"],
@@ -369,20 +368,45 @@ const roster = [
   ["alternatter-atem","Atem",7,"Dourado","Mágico","av_atem","Ataque básico",["Yu-Gi-Oh!",{"magic":15}],"ap-alternatter-atem","Yu-Gi-Oh!"],
   ["demon-toriko","Toriko",7,"Laranja","Combatente","tribute_toriko","Ataque básico",["Toriko",{"attack":15}],"ap-demon-toriko","Toriko"],
   ["sword-kim-dokja","Kim Dokja",8,"Preto","Suporte","tribute_kim","Cura de apoio",["Omniscient Reader",{"resistance":18}],"ap-sword-kim-dokja","Omniscient Reader"],
-  ["jotaro-over-heaven", "Jotaro Over Heaven", 9, "Dourado", "Combatente", "oh_jotaro", "Veredito do Tempo · Barragem Muda", ["JoJo", {"attack": 19}], "ap-jotaro-over-heaven", "JoJo"],
-  ["jin-mori-nirvana", "Jin Mori Nirvana", 9, "Turquesa", "Combatente", "oh_mori", "Três Passos do Nirvana", ["The God of High School", {"attack": 19}], "ap-jin-mori-nirvana", "The God of High School"],
-  ["aizen-transcendente", "Aizen Transcendente", 9, "Roxo", "Mágico", "oh_aizen", "Prisão do Hōgyoku", ["Bleach", {"magic": 19}], "ap-aizen-transcendente", "Bleach"],
   ["tokyo-touka", "Touka Kirishima", 3, "Azul", "Mágico", "tg_touka", "Ukaku · Leque de Cristais", ["Tokyo Ghoul", {"magic": 7}], "ap-tokyo-touka", "Tokyo Ghoul"],
   ["tokyo-rize", "Rize Kamishiro", 4, "Roxo", "Suporte", "tg_rize", "Rinkaku · Cerco Carmesim", ["Tokyo Ghoul", {"resistance": 9}], "ap-tokyo-rize", "Tokyo Ghoul"],
   ["tokyo-juuzou", "Juuzou Suzuya", 5, "Amarelo", "Combatente", "tg_juuzou", "13’s Jason · Ceifa em Investida", ["Tokyo Ghoul", {"attack": 11}], "ap-tokyo-juuzou", "Tokyo Ghoul"],
   ["tokyo-kaneki", "Ken Kaneki", 6, "Vermelho", "Combatente", "tg_kaneki", "Rinkaku · Presas e Regeneração", ["Tokyo Ghoul", {"attack": 13}], "ap-tokyo-kaneki", "Tokyo Ghoul"],
   ["tokyo-arima", "Kishou Arima", 7, "Branco", "Combatente", "tg_arima", "IXA · Estocada / Narukami", ["Tokyo Ghoul", {"attack": 15}], "ap-tokyo-arima", "Tokyo Ghoul"],
   ["tokyo-eto", "Eto Yoshimura", 8, "Preto", "Guardião", "tg_eto", "Coruja de Um Olho · Ruptura Kakuja", ["Tokyo Ghoul", {"defense": 17}], "ap-tokyo-eto", "Tokyo Ghoul"],
+  ["jolyne", "Jolyne Cujoh", 6, "Verde", "Suporte", "av_jolyne", "Stone Free · Rede de Fios", ["JoJo", {"resistance": 13}], "ap-jolyne", "JoJo"],
+  ["yoshikage-kira", "Yoshikage Kira", 6, "Roxo", "Mágico", "av_kira", "Killer Queen · Primeira Bomba", ["JoJo", {"magic": 13}], "ap-yoshikage-kira", "JoJo"],
+  ["diavolo", "Diavolo", 7, "Vermelho", "Combatente", "av_diavolo", "King Crimson · Tempo Apagado", ["JoJo", {"attack": 15}], "ap-diavolo", "JoJo"],
+  ["funny-valentine", "Funny Valentine", 8, "Dourado", "Guardião", "av_valentine", "D4C · Love Train", ["JoJo", {"defense": 18}], "ap-funny-valentine", "JoJo"],
+  ["sasuke-uchiha", "Sasuke Uchiha", 8, "Azul", "Combatente", "av_sasuke", "Chidori · Investida Relâmpago", ["Naruto", {"attack": 18}], "ap-sasuke-uchiha", "Naruto"],
+  ["pain", "Pain", 7, "Roxo", "Mágico", "av_pain", "Shinra Tensei", ["Naruto", {"magic": 15}], "ap-pain", "Naruto"],
+  ["obito-uchiha", "Obito Uchiha", 7, "Laranja", "Guardião", "av_obito", "Kamui · Distorção Espacial", ["Naruto", {"defense": 15}], "ap-obito-uchiha", "Naruto"],
+  ["mihawk", "Dracule Mihawk", 7, "Preto", "Combatente", "av_mihawk", "Yoru · Corte da Lua Negra", ["One Piece", {"attack": 15}], "ap-mihawk", "One Piece"],
+  ["doflamingo", "Donquixote Doflamingo", 6, "Rosa", "Suporte", "av_doflamingo", "Ito Ito · Goshikito", ["One Piece", {"resistance": 13}], "ap-doflamingo", "One Piece"],
+  ["marshall-d-teach", "Barba Negra", 8, "Preto", "Mágico", "av_teach", "Kurouzu · Ruptura da Gura Gura", ["One Piece", {"magic": 18}], "ap-marshall-d-teach", "One Piece"],
+  ["cell", "Cell", 7, "Verde", "Combatente", "av_cell", "Kamehameha Perfeito", ["Dragon Ball", {"attack": 15}], "ap-cell", "Dragon Ball"],
+  ["majin-buu", "Majin Buu", 7, "Rosa", "Guardião", "av_buu", "Regeneração · Esfera de Ki", ["Dragon Ball", {"defense": 15}], "ap-majin-buu", "Dragon Ball"],
+  ["alphonse-elric", "Alphonse Elric", 5, "Turquesa", "Guardião", "av_alphonse", "Transmutação · Pilar de Pedra", ["Fullmetal Alchemist", {"defense": 11}], "ap-alphonse-elric", "Fullmetal Alchemist"],
+  ["roy-mustang", "Roy Mustang", 6, "Vermelho", "Mágico", "av_roy", "Alquimia de Fogo · Estalo", ["Fullmetal Alchemist", {"magic": 13}], "ap-roy-mustang", "Fullmetal Alchemist"],
+
 ];
 const approvedArt = {
-  "jotaro-over-heaven":"jotaro-over-heaven",
-  "jin-mori-nirvana":"jin-mori-nirvana",
-  "aizen-transcendente":"aizen-transcendente",
+  'jolyne':'jolyne',
+  'yoshikage-kira':'yoshikage-kira',
+  'diavolo':'diavolo',
+  'funny-valentine':'funny-valentine',
+  'sasuke-uchiha':'sasuke-uchiha',
+  'pain':'pain',
+  'obito-uchiha':'obito-uchiha',
+  'mihawk':'mihawk',
+  'doflamingo':'doflamingo',
+  'marshall-d-teach':'marshall-d-teach',
+  'cell':'cell',
+  'majin-buu':'majin-buu',
+  'alphonse-elric':'alphonse-elric',
+  'roy-mustang':'roy-mustang',
+
+
   "tokyo-touka":"tokyo-touka",
   "tokyo-rize":"tokyo-rize",
   "tokyo-juuzou":"tokyo-juuzou",
@@ -390,9 +414,6 @@ const approvedArt = {
   "tokyo-arima":"tokyo-arima",
   "tokyo-eto":"tokyo-eto",
 
-  'dio-over-heaven':'dio-over-heaven',
-  'goku-xeno-limite-rompido':'goku-xeno-limite-rompido',
-  'saitama-eco-do-futuro':'saitama-eco-do-futuro',
 "hoova-shisui":"hoova-shisui","zawa-cheon":"zawa-cheon","careca-kumagawa":"careca-kumagawa",
   "sung-jinwoo":"sung-jinwoo",
   "itachi":"itachi",
@@ -581,6 +602,8 @@ const approvedArt = {
 };
 
 export function spriteFor(unit){
+  const card=CHARACTERS[unit.id];
+  if(card?.tier>=9)return unit.shiny?(card.privateShiny??card.sprite):card.sprite;
   const slug=approvedArt[unit.id];
   if(!slug)return CHARACTERS[unit.id].sprite;
   return "ap-"+slug+(unit.shiny?"-shiny":"");
@@ -594,9 +617,13 @@ export const CHARACTERS = Object.fromEntries(roster.map(([id,name,tier,color,rol
     sprite:approvedArt[id]?'ap-'+approvedArt[id]:sprite,universe}];
 }));
 export const SKILL_EFFECTS = {
-  oh_jotaro:"O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.",
-  oh_mori:"Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.",
-  oh_aizen:"Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.",
+  ...Object.fromEntries(Object.entries(AVULSOS).map(([id,kit])=>{
+    const basic=AV_BASICS[id],barrage=AV_BARRAGES[id];
+    const basicText=basic?' Básico · '+basic.name+' · '+Math.round(basic.ratio*100)+'% '+(basic.magic?'da Magia':'do Ataque')+(basic.fan?' por projétil':'')+' · '+basic.cd+' s.':'';
+    const barrageText=barrage?' '+barrage.name+' · '+barrage.count+' socos de 20% do Ataque, a até '+barrage.reach+' unidades · '+barrage.cd+' s.':'';
+    return [id,kit.description+' Recargas campo/banco · '+kit.cd.join(' / ')+' s.'+basicText+barrageText];
+  })),
+  ...Object.fromEntries(Object.entries(primeKits).map(([id,kit])=>[id,primeDescription(id,kit)])),
   tg_touka:"Campo · Ukaku · Leque de Cristais (6 s). Dispara cinco cristais em leque na direção atual do inimigo. Cada cristal causa 36% da Magia, com até três acertos por leque (108% no total). Básico: um cristal de 60% da Magia. Banco · Fragmento de Cobertura (9 s). Um cristal mais rápido, de 80% da Magia. Pode errar.",
   tg_rize:"Campo · Rinkaku · Cerco Carmesim (8 s). O círculo acompanha o alvo nos primeiros 0,27 s e então fica fixo. Após mais 0,38 s, os tentáculos causam 115% da Magia e imobilizam por 0,75 s quem estiver na área. Banco · Estaca de Contenção (11 s). Círculo menor. Fixa após 0,18 s e fecha 0,30 s depois. Causa 65% da Magia e imobiliza por 0,5 s.",
   tg_juuzou:"Campo · 13’s Jason · Ceifa em Investida (7 s). Mira no início da carga e investe em linha reta. A primeira colisão causa 150% do Ataque e abre um ferimento: três pulsos de 12% do Ataque, a cada 0,55 s. Banco · Scorpion · Faca de Apoio (10 s). Arremessa uma faca de 65% do Ataque. Se acertar, aplica dois pulsos de ferimento de 10%, a cada 0,55 s.",
@@ -604,9 +631,6 @@ export const SKILL_EFFECTS = {
   tg_arima:"Campo · IXA · Estocada / Narukami (9 s). IXA estoca à curta distância e causa 105% do Ataque. Depois, Narukami ocupa uma faixa fixa por 0,19 s e acerta uma vez. Causa 110% da Magia, ou 140% se IXA acertou, e atordoa por 0,45 s. Banco · Narukami · Descarga de Apoio (12 s). Narukami causa 70% da Magia e atordoa por 0,45 s.",
   tg_eto:"Campo · Coruja de Um Olho · Ruptura Kakuja (10 s). Ergue um escudo de 22% dos próprios PV máximos e depois golpeia um setor à frente. O corte causa 145% do Ataque e aplica quatro pulsos de 10% do Ataque, a cada 0,60 s. Banco · Carapaça da Coruja (13 s). Ergue no aliado um escudo de 16% dos PV máximos de Eto. Em ambas as posições, prevalece o maior escudo.",
 
-  singular_dio:'Arena: investida de 210% do Ataque que remove escudos, quatro socos de 25% e uma fenda de 80% da Magia. No banco, reduz o próximo golpe em 65% e lança um contrasselo de 135% da Magia.',
-  singular_xeno:'Arena: um feixe de 215% da Magia e dois fragmentos de 55%. No banco, abre duas fendas com feixes de 85% da Magia cada.',
-  singular_saitama:'Arena: soco de 190% do Ataque com eco de 130%. No banco, arma uma zona de defesa e dispara uma contraonda de 155% do Ataque.',
 
   av_jinwoo:"Igris parte da bola após 320 ms por 145% do Ataque. Beru surge no flanco 320 ms depois por 115%. Ambos fixam suas direções quando Igris parte. Se os dois acertarem, o segundo contato causa mais 65%. Recarga de 10 s. Banco · Beru protege o aliado após 200 ms com escudo de 115% da Defesa de Jinwoo por até 2,6 s. O primeiro bloqueio arma uma investida de 105% do Ataque que sai da bola aliada 180 ms depois. A direção é definida no disparo. Recarga de 12 s.",
   av_itachi:"Marca um círculo fixo de raio 11 e inflama após 430 ms. Quem estiver dentro sofre 100% da Magia e 4 pulsos de 22% a cada 550 ms. Recarga de 10 s. Básico de 100% da Magia. Banco · Espelho de Yata cobre o aliado com 120% da Defesa de Itachi por até 2,4 s. Entra após 150 ms e recarrega em 13 s.",
@@ -929,6 +953,10 @@ export function loadoutChance(names){
   }
   return [0,.95,.0495,.0005][names.length]*orders(weights,TRAITS.reduce((n,t)=>n+1/t.odds,0));
 }
+export function protectedRerollTraits(state,unit,slot,lockTrait){
+  const names=Array.isArray(state.rerollProtection)?state.rerollProtection:[];
+  return slotTraits(unit,slot).filter(name=>name!==lockTrait&&names.includes(name)).sort();
+}
 function changeTraitSlot(state,action){
   const {uid,slot}=action;
   const unit=state.collection.find(u=>u.uid===uid);
@@ -941,6 +969,12 @@ function changeTraitSlot(state,action){
     if(useCatalyst&&!((state.items?.catalyst??0)>=1))return false;
     if(lockTrait){
       if(!((state.items?.traitLock??0)>=1)||!slots[slot].includes(lockTrait))return false;
+    }
+    const protectedNames=protectedRerollTraits(state,unit,slot,lockTrait);
+    if(protectedNames.length){
+      const confirmed=action.confirmedTraits;
+      if(!Array.isArray(confirmed)||confirmed.length!==protectedNames.length
+        ||!protectedNames.every((name,i)=>name===confirmed[i]))return false;
     }
     const pity=(state.traitPity??0)+1>=TRAIT_PITY_LIMIT;
     state.traitRolls=(state.traitRolls??0)+1;
@@ -981,7 +1015,7 @@ export function fighter(unit, coords=[55,50], leader=null, tactical=false, maste
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:!!(AVULSOS[card.kind]||primeKits[card.kind])||card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -1043,35 +1077,36 @@ function recruitWeights(rarePercent){
 export function recruitRates(luckPercent,rastreioPercent){
   return {encounter:Math.min(50,luckPercent),rare:Math.min(65,rastreioPercent*(100+Math.max(0,luckPercent-50))/100)};
 }
-export function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES.rastreio.values[0],shinyBoost=0,traitBoost=0){
+export function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES.rastreio.values[0],shinyBoost=0,traitBoost=0,allowPrime=true){
   const rates=recruitRates(luck*100,rarePercent);
   const chance=rates.encounter/100;
   if(random()>=chance) return null;
   let p=random(),tier=1;
+  const prime=false;
   const weights=recruitWeights(rates.rare);
   for(const weight of weights){if(p<weight)break;p-=weight;tier++;}
-  tier=Math.min(tier,TIERS.length);
+  tier=Math.min(tier,8);
   const eligible=recruitPools[tier-1];
   const expansion=expansionUniverses.has(universe);
   const pool=expansion?eligible.filter(c=>c.universe===universe||!expansionRecruits.has(c.id)):oldRecruitPools[tier-1];
-  const local=pool.filter(c=>c.universe===universe);
+  const local=prime?[]:pool.filter(c=>c.universe===universe);
   // Níveis de raridade conservam as chances existentes. Só o sorteio dentro da raridade muda por região.
   const extraTickets=expansion?19:1;
   const total=pool.length+extraTickets*local.length;
   const ticket=Math.floor(random()*total);
   const card=ticket<pool.length?pool[ticket]:local[(ticket-pool.length)%local.length];
-  const cardChance=(card.universe===universe?1+extraTickets:1)/total;
-  const baseShiny=tier>=7?.10:.05;
+  const cardChance=(local.includes(card)?1+extraTickets:1)/total;
+  const baseShiny=tier>=7&&!prime?.10:.05;
   const shinyP=Math.min(.25,baseShiny*(1+shinyBoost));
   const shiny=random()<shinyP;
   const trait=pickTrait(random,traitBoost);
   const traitMult=t=>isEpicTrait(t)?(1+traitBoost):1;
   const totalTraitP=TRAITS.reduce((sum,t)=>sum+traitMult(t)/t.odds,0);
   const traitP=trait?traitMult(trait)/trait.odds:Math.max(.05,1-totalTraitP);
-  return {id:card.id,shiny,trait:trait?.name??null,oddsBasis:'recruitable',odds:Math.round(1/(weights[tier-1]*cardChance*(shiny?shinyP:1-shinyP)*traitP))};
+  return {id:card.id,shiny,trait:trait?.name??null,oddsBasis:'recruitable',odds:Math.round(1/((prime?PRIME_CHANCE:weights[tier-1])*cardChance*(shiny?shinyP:1-shinyP)*traitP))};
 }
 
-export const SALE_PRICES=[8,20,50,125,350,1000,3500,12000,40000];
+export const SALE_PRICES=[8,20,50,125,350,1000,3500,12000,40000,120000];
 export const RECOVERY_MS=20000;
 export function readyAt(state,uid){
   return Math.max(state.partyRecovery??0,state.recovery?.[uid]??0);
@@ -1108,15 +1143,20 @@ export function makeBattle(state,start,boss=false,towerFloor=0){
   const mastery=dexMastery(state);
   const team=available.map(uid=>fighter(state.collection.find(c=>c.uid===uid),state.positions[uid],available.includes(leader?.uid)?CHARACTERS[leader.id]:null,!!special,mastery));
   const level=towerFloor?90+towerFloor:special?special.level:Math.max(area.levels[0],Math.min(area.levels[1],maxLevel(state)+Math.floor(random()*3)-1));
-  const recruit=special?null:rollRecruit(random,upgradeValue(state,'sorte')/100,world.universe,upgradeValue(state,'rastreio'),upgradeValue(state,'brilho')/100,upgradeValue(state,'sintonia')/100);
+  const recruit=special?null:rollRecruit(random,upgradeValue(state,'sorte')/100,world.universe,upgradeValue(state,'rastreio'),upgradeValue(state,'brilho')/100,upgradeValue(state,'sintonia')/100,typeof state.seed==='string');
   const grow=scale(level)*(towerFloor?1+.06*(towerFloor-1):1);
   const bonus=enemyBonuses[Math.min(enemyBonuses.length-1,encounterWorld)];
   const hpBonus=boss?bonus.bossHp:elite?(bonus.hp+bonus.bossHp)/2:bonus.hp;
   const damageBonus=boss?bonus.bossDamage:elite?(bonus.damage+bonus.bossDamage)/2:bonus.damage;
   const [rawHp,rawPower,def,res]=(special?.base??area.base).map(x=>Math.round(x*grow));
-  const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
+  // Campaign bosses follow the same level curve as a team at the cap of this map.
+  // Keep the first map as the anchor. Elite, tower and raid retain their existing curves.
+  const hp=boss&&!towerFloor
+    ?Math.round(1155*scale(Math.min(MAX_LEVEL,10*(encounterWorld+1)))/scale(10)*(1+encounterWorld*.10))
+    :Math.round(rawHp*(1+hpBonus));
+  const power=Math.round(rawPower*(1+damageBonus));
   const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
-  const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
+  const candidate = recruit && CHARACTERS[recruit.id].tier!==PRIME_TIER ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
   // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
   // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
   const enemy = candidate ? {...baseEnemy,...(grow>scale(100)?{sustain:(scale(100)/grow)**2}:{}),name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
@@ -1251,13 +1291,17 @@ function settle(state,battle){
       const copy={...battle.recruit,uid:`catch-${state.index}`,xp:xpTo(Math.min(levelCap(state),battle.level)),serial};
       recordDex(state,copy);
       const tier=CHARACTERS[id].tier;
-      if(saleMatches(state.autoSell,copy,state.collection)){
+      if(tier!==PRIME_TIER&&saleMatches(state.autoSell,copy,state.collection)){
         entry.sold=copy;entry.saleGold=SALE_PRICES[tier-1];entry.gold+=entry.saleGold;state.gold+=entry.saleGold;
         if(tier>=5){state.items??={};state.items.essence=(state.items.essence??0)+(tier-4);}
       }else{
         state.collection.push(copy);
         entry.recruit=copy;
         if(tier===9)state.singularDiscovered=true;
+        if(tier>=9){
+          const scenes=state.primeScenes??={};
+          scenes[id]??={uid:copy.uid,seen:false};
+        }
       }
     }
     if(battle.boss && !battle.towerFloor){
@@ -1568,7 +1612,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:8,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:9,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 export function challenge(state,now){
@@ -1769,7 +1813,7 @@ export function dexSummary(state){
     if(!worldsByUniverse.has(w.universe))worldsByUniverse.set(w.universe,[]);
     worldsByUniverse.get(w.universe).push(w.name);
   }
-  const characters=Object.values(CHARACTERS).map(c=>({
+  const characters=Object.values(CHARACTERS).filter(c=>c.tier!==PRIME_TIER).map(c=>({
     ...c,normal:normal.has(c.id),shiny:shiny.has(c.id),seen:normal.has(c.id)||shiny.has(c.id),
     count:counts.get(c.id)??0,worlds:worldsByUniverse.get(c.universe)??[]
   })).sort((a,b)=>a.tier-b.tier||a.name.localeCompare(b.name,'pt-BR'));
@@ -2047,6 +2091,12 @@ export function applyGameAction(state,action,now,confirmedSale=null){
       }
       return true;
     }
+    case 'setRerollProtection': {
+      if(!Array.isArray(action.traits)||action.traits.length>TRAITS.length
+        ||action.traits.some(name=>!TRAITS.some(t=>t.name===name)))return false;
+      state.rerollProtection=[...new Set(action.traits)];
+      return true;
+    }
     case 'reroll': case 'equipTraitSlot': return changeTraitSlot(state,action);
     case 'raid': case 'tower': case 'weeklyTower': return ballChallenge(state,action,now);
     case 'nen': {
@@ -2135,6 +2185,16 @@ export function applyGameAction(state,action,now,confirmedSale=null){
     }
     case 'autoFormation': return Array.isArray(action.team)?applySuggestedFormation(state,action,now):autoFormation(state,action.mode??'power',now);
     case 'formationPreset': return applyFormationPreset(state,action.preset);
+    case 'watchPrime': {
+      if(!(CHARACTERS[action.id]?.tier>=9))return false;
+      const scene=state.primeScenes?.[action.id];
+      if(!scene||scene.seen!==false||!state.collection.some(u=>u.id===action.id))return false;
+      const report=state.awayReports?.find(r=>r.recruitUids?.includes(scene.uid));
+      if(report&&(state.awayReports[0]!==report||action.reportEnd!==report.end))return false;
+      if(state.awayWindow?.recruitUids?.includes(scene.uid))return false;
+      scene.seen=true;
+      return true;
+    }
     case 'sell': return sellUnit(state,action.uid)!==false;
     default: return false;
   }

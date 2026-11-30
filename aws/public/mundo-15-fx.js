@@ -1,3 +1,4 @@
+import {secretEffectURLs} from './private-art.js';
 import {TOKYO_KITS} from './mundo-15-kits.js';
 
 const images=new Map();
@@ -7,8 +8,10 @@ const fateAngle=(p,q)=>Math.atan2(q.y-p.y,q.x-p.x);
 
 export function paintMundo15(ctx,match,finishAge=0){
   function standFrame(art,p,age,width,angle=0,opacity=1){
+    const url=secretEffectURLs.get('art/mundo15/'+art+'.png');
+    if(!url)return;
     let img=images.get(art);
-    if(!img){img=new Image();img.src='./art/mundo15/'+art+'.png';images.set(art,img);}
+    if(!img||img.src!==url){img=new Image();img.src=url;images.set(art,img);}
     if(!img.complete||!img.naturalWidth)return;
     const [w,h,px,py]=art==='oh_stand'?[236,190,80,161]:[110,64,94,32];
     const frame=art==='oh_stand'?Math.min(2,Math.floor(age/.05)):0;

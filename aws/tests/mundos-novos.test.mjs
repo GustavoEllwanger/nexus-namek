@@ -68,13 +68,19 @@ test('no mundo 14 recrutas de cura e escudo voltam a ser vencíveis por um time 
   assert.ok(wins/total>=.8,`vitória ${Math.round(100*wins/total)}%`);
 });
 
-test('Gilgamesh e Ainz: time Transcendente vence e time Secreto ainda perde no nível máximo do mundo',()=>{
-  for(const worldIndex of [12,13]){
-    for(const pickIndex of [0,1,2]){
-      const strong=campaign(worldIndex,8,pickIndex);
-      assert.ok(won(makeBattle(strong,start,true)),`${WORLDS[worldIndex].boss.name}: Transcendente ${pickIndex}`);
-      const weaker=campaign(worldIndex,7,pickIndex);
-      assert.ok(!won(makeBattle(weaker,start,true)),`${WORLDS[worldIndex].boss.name}: Secreto ${pickIndex}`);
-    }
+test('uma formação Secreta normal no nível cap pode derrotar os 15 chefes',()=>{
+  let hp=0;
+  for(const [worldIndex,world] of WORLDS.entries()){
+    const state=campaign(worldIndex,7);
+    const ids=['yujiro','tokyo-arima','albedo','shalltear'];
+    state.collection.forEach((u,i)=>{
+      u.id=ids[i];
+      u.xp=xpAt(10*(worldIndex+1));
+      assert.equal(CHARACTERS[u.id].tier,7);
+    });
+    const battle=makeBattle(state,start,true);
+    assert.ok(battle.enemy.hp>hp,world.name+' PV progressivos');
+    assert.ok(won(battle),world.boss.name);
+    hp=battle.enemy.hp;
   }
 });

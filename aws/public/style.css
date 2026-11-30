@@ -506,3 +506,21 @@ button.dex-card:hover,button.dex-card:focus-visible{border-color:#9de2c7;backgro
 [data-world="14"]{--paisagem:url("art/worlds/15-20o-distrito.webp")}
 .arena[data-world="14"]{background-position:center;background-size:100% 100%}
 #duel-field[data-world="14"]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/100% 100%}
+
+.rar-name.rarity-10{color:#f7c4ff}
+@supports(background-clip:text){
+  .rar-name.rarity-10{background:linear-gradient(90deg,#ff9696,#ffd287,#f7f78e,#9bffc4,#97d7ff,#d8a4ff,#ffabec);background-clip:text;color:transparent}
+}
+#prime-dialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#08080a;color:#fff;overflow:hidden}
+#prime-dialog::backdrop{background:#08080a}
+#prime-video{display:block;width:100%;height:100%;object-fit:contain}
+.prime-controls{position:absolute;top:0;right:0;display:flex;align-items:center;gap:1rem;padding:1rem;background:#121216db;border-radius:0 0 0 .65rem}
+.prime-controls button{min-width:5rem}
+.stage .battler .sprite[src$="/ap-tokyo-arima.png"],
+.stage .battler .sprite[src$="/ap-tokyo-arima-shiny.png"]{scale:1.14;transform-origin:50% 86%}
+.stage .battler .sprite[src$="/ap-tokyo-eto-shiny.png"]{scale:1.12;transform-origin:50% 80%}
+
+#duel-field[data-expedition][data-world]{background:linear-gradient(#10142672,#14182bb2),var(--paisagem) center/cover no-repeat}
+.expedition-party{padding-inline-start:1.25rem}
+.expedition-party li{margin-block:.45rem}
+.expedition-party button{margin-inline-start:.5em}

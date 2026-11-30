@@ -1,3 +1,4 @@
+import {authoritative,hydrateTestCatalog} from './private-test-catalog.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -6,13 +7,15 @@ import {openDatabase} from '../server/sqlite.js';
 import {createDuel,stepDuel} from '../public/duel.js';
 import {CHARACTERS,fighter,fresh,makeBattle,spriteFor} from '../public/game.js';
 
+hydrateTestCatalog();
+
 const ids=['dio-over-heaven','goku-xeno-limite-rompido','saitama-eco-do-futuro'];
 test('os três Singulares entram na Arena com arte e habilidades de campo e banco',()=>{
   const unit=id=>fighter({uid:id,id,xp:0});
   for(const id of ids){
     assert.equal(CHARACTERS[id].tier,9);
     for(const shiny of [true,false]){
-      const path=new URL('../public/art/'+spriteFor({id,shiny})+'.png',import.meta.url);
+      const path=new URL('../private/art/'+spriteFor({id,shiny})+'.png',import.meta.url);
       assert.equal(readFileSync(path).subarray(1,4).toString(),'PNG');
     }
     const tank={...unit('piccolo'),kind:'tanker-test',hp:500000};

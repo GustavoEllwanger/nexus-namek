@@ -66,3 +66,71 @@ test('lotes AFK são agrupados e o webhook respeita o Retry-After',async t=>{
   assert.equal(attempts[1].content.match(/Transcendente/g).length,2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM alca_rare_alerts').first().n,0);
 });
+
+test('webhook aceita raridades altas e odds estritamente superiores a 3 milhões',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  let time=0;
+  const messages=[];
+  const rareAlerts=createRareAlerts(db,config,{now:()=>time,send:async(_,options)=>{
+    messages.push(JSON.parse(options.body));
+    return new Response('{}');
+  }});
+  const post=(path,body,token)=>worker.fetch(new Request('http://localhost'+path,{
+    method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    body:JSON.stringify(body),
+  }),{NEXUS_DB:db,rareAlerts});
+  const {token,player}=await (await post('/api/community/account',{name:'Teste de gatilhos'})).json();
+  const cases=[
+    {id:'yujiro',odds:3_000_000,expected:null},
+    {id:'yujiro',odds:3_000_001,expected:/Secreta · 1 em 3\.000\.001/},
+    {id:'gojo',odds:1_000,expected:/Transcendente/},
+    {id:'prime_tenchi',odds:1_000,expected:/figura branca[^\n]*\n“Pode descansar\. Eu estou aqui\.”$/},
+    {id:'prime_truth',odds:1_000,expected:/um sorriso[^\n]*\n“Você já sabe o que precisa deixar para trás\.”$/},
+    {id:'prime_zeno',odds:1_000,expected:/uma estrela[^\n]*\n“Pronto! Podemos brincar agora\?”$/},
+  ];
+  for(const [i,{id,odds,expected}] of cases.entries()){
+    const now=Date.now(),state=fresh(now-500,7);
+    state.index=100+i;
+    state.pending=makeBattle(state,now-200);
+    state.pending.end=now-1;
+    state.pending.recruit={id,shiny:true,trait:null,oddsBasis:'recruitable',odds};
+    state.pending.result={winner:0,reason:'eliminação',events:[]};
+    db.prepare('UPDATE nexus_players SET game=? WHERE id=?').bind(JSON.stringify(state),player.id).run();
+    const previous=messages.length;
+    assert.equal((await post('/api/game',{},token)).status,200);
+    time+=3000;
+    await rareAlerts.flush();
+    assert.equal(messages.length,previous+Number(Boolean(expected)));
+    if(expected){
+      const {content,allowed_mentions}=messages.at(-1);
+      assert.match(content,expected);
+      assert.deepEqual(allowed_mentions,{parse:[],roles:[role],users:[]});
+      if(id.startsWith('prime_'))assert.doesNotMatch(content,/Teste de gatilhos|Captura rara|Prime|Tenchi|Zeno|A Verdade|Shiny|1 em/);
+    }
+  }
+});
+
+test('um aviso misterioso chega inteiro mesmo em um lote grande de recuperação AFK',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  let time=0;
+  const messages=[];
+  const alerts=createRareAlerts(db,config,{now:()=>time,send:async(_,options)=>{
+    messages.push(JSON.parse(options.body).content);
+    return new Response('{}');
+  }});
+  const captures=Array.from({length:10},(_,i)=>({uid:'u'+i,tier:8,name:'Kurumi',rarity:'Transcendente'}));
+  captures.push({uid:'u10',tier:10,kind:'prime_truth'});
+  alerts.enqueue({player:'p',playerName:'Teste',captures,partial:true});
+  await alerts.flush();
+  assert.deepEqual(messages,[]);
+  alerts.enqueue({player:'p',playerName:'Teste',captures:[],partial:false});
+  await alerts.flush();
+  time=3000;
+  await alerts.flush();
+  assert.equal(messages.length,2);
+  assert.match(messages[0],/\+2 captura\(s\)$/);
+  assert.match(messages[1],/\n“Você já sabe o que precisa deixar para trás\.”$/);
+  assert.doesNotMatch(messages[1],/Kurumi|Teste/);
+});

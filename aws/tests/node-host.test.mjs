@@ -35,7 +35,7 @@ async function start(database){
       const health=await fetch(origin+'/api/health').catch(()=>null);
       if(health){
         assert.equal(health.status,200);
-        assert.equal((await health.json()).build,'nexus-namek-70');
+        assert.equal((await health.json()).build,'nexus-namek-76');
         return {origin,stop};
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -55,9 +55,11 @@ test('Node serve o jogo e conserva a conta ao importar e reabrir um SQLite',asyn
     });
     const html=await (await fetch(server.origin)).text();
     assert.match(html,/<title>Alca RNG/);
-    assert.match(html,/name="nexus-build" content="nexus-namek-70"/);
-    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-70'/);
+    assert.match(html,/name="nexus-build" content="nexus-namek-76"/);
+    assert.match(await (await fetch(server.origin+'/sw.js')).text(),/const CACHE = 'nexus-namek-76'/);
     assert.equal((await fetch(server.origin+'/_worker.js')).status,404);
+    assert.equal((await fetch(server.origin+'/art/ap-jotaro-over-heaven.png')).status,404);
+    assert.equal((await fetch(server.origin+'/api/private-art/ap-jotaro-over-heaven')).status,404);
     assert.equal((await post('/api/game',{})).status,401);
     assert.equal((await post('/api/game',{overflow:'x'.repeat(110*1024)})).status,413);
     const registration=await post('/api/community/account',{name:'Teste Alca Node'});
@@ -196,5 +198,5 @@ test('recuperação recusa cliente antigo sem gravar e atualiza o ranking só no
   assert.ok(progress.state);
   assert.equal(row().play_ms,0);
   assert.ok(row().last_seen>before.last_seen);
-  assert.ok(JSON.parse(row().rare_units).some(unit=>unit.id==='dio-over-heaven'&&unit.serial===1));
+  assert.ok(!JSON.parse(row().rare_units).some(unit=>unit.id==="dio-over-heaven"));
 });

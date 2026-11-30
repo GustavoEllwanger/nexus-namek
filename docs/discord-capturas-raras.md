@@ -13,6 +13,6 @@ ALCA_DISCORD_RARE_ROLE_ID=ID_NUMERICO_DO_CARGO
 
 Reinicie o serviço com `sudo systemctl restart alca-rng` e confira `curl -fsS http://127.0.0.1:4173/api/health`. Veja os registros com `sudo journalctl -u alca-rng -n 30 --no-pager`.
 
-O aviso é criado para novas capturas salvas na coleção. Antes da revelação da raridade Singular, o primeiro aviso mostra `???` e oculta a identidade. A recuperação AFK segura os avisos até concluir e envia um resumo por jogador. O webhook usa uma fila SQLite e só autoriza a menção ao cargo configurado. Falhas de entrega são tratadas em segundo plano. Uma resposta perdida após o Discord aceitar a mensagem pode gerar repetição na nova tentativa.
+O cargo é marcado para capturas com raridade registrada superior a 1 em 3.000.000 e para as três raridades mais altas. Capturas ainda ocultas aparecem como `???` ou em um aviso separado com uma fala, conforme a raridade. A recuperação AFK agrupa os avisos comuns ao concluir e entrega cada aviso misterioso separadamente. O webhook usa uma fila SQLite e só autoriza a menção ao cargo configurado. Falhas de entrega são tratadas em segundo plano. Uma resposta perdida após o Discord aceitar a mensagem pode gerar repetição na nova tentativa.
 
 O patch é opcional e pode rodar com as variáveis ausentes. Para desativar os avisos, retire as duas configurações do `.env` e reinicie o serviço.

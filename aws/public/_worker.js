@@ -1,3 +1,6 @@
+import {expeditionAction} from '../server/expedition.js';
+import {applyExpeditionHealth,expeditionOutcome} from './expedition-rules.js';
+
 // Reserve the old per-account numbering ranges once, including gaps left by sales.
 function serialSchema(players,hasRanks){
   const kind="json_extract(u.value,'$.id') || CASE WHEN json_extract(u.value,'$.shiny') THEN '-shiny' ELSE '' END";
@@ -232,6 +235,149 @@ const TOKYO_KITS = {
   }
 };
 
+const avShot=(fx,ratio,options={})=>({type:"shot",fx,ratio,range:56,speed:102,radius:1.2,...options});
+const avArea=(fx,ratio,radius,options={})=>({type:'area',fx,ratio,radius,...options});
+const avGuard=(fx,shield,options={})=>({type:'guard',fx,shield,...options});
+const AVULSOS= {
+  av_jolyne:{
+    name:'Jolyne Cujoh',group:'JoJo',color:'Verde',role:'Suporte',tier:6,cd:[7,10],
+    main:{name:'Stone Free · Rede de Fios',steps:[{type:'wire',fx:'stone',ratio:1.2,range:28,radius:1.5,slow:.36,duration:1.2,delay:.34}]},
+    bench:{name:'Stone Free · Fio de Cobertura',steps:[{type:'wire',fx:'stone',ratio:.60,range:21,radius:1.1,slow:.26,duration:.85,delay:.25}]},
+    description:'Estende três fios em uma faixa fixa por até 1,2 s. A primeira travessia causa 120% do Ataque e reduz a velocidade em 36%. Banco: fio menor, 60% do Ataque e lentidão de 26%.'
+  },
+  av_kira:{
+    name:'Yoshikage Kira',group:'JoJo',color:'Roxo',role:'Mágico',tier:6,cd:[8,11],
+    main:{name:'Killer Queen · Primeira Bomba',steps:[avArea('bomb',1.65,12,{magic:true,lock:true,delay:.62})]},
+    bench:{name:'Killer Queen · Detonação de Apoio',steps:[avArea('bomb',.88,8,{magic:true,lock:true,delay:.46})]},
+    description:'Marca um ponto fixo e detona após 0,62 s. Quem ficar no raio recebe 165% da Magia. Banco: área menor e 88% da Magia.'
+  },
+  av_diavolo:{
+    name:'Diavolo',group:'JoJo',color:'Vermelho',role:'Combatente',tier:7,cd:[9,12],
+    main:{name:'King Crimson · Tempo Apagado',steps:[avGuard('crimson',0,{evade:.72}),{type:'dash',fx:'crimson',ratio:1.65,speed:106,duration:.34,delay:.64}]},
+    bench:{name:'Epitaph · Previsão',steps:[avGuard('crimson',0,{evade:.55})]},
+    description:'Evita um golpe direto por 0,72 s e investe na direção travada, causando 165% do Ataque no contato. Banco: prevê e evita um golpe direto por 0,55 s.'
+  },
+  av_valentine:{
+    name:'Funny Valentine',group:'JoJo',color:'Dourado',role:'Guardião',tier:8,cd:[10,13],
+    main:{name:'D4C · Love Train',steps:[{type:'barrier',fx:'train',radius:10,offset:8,duration:2.4},{...avShot('d4c',1.42,{range:34,speed:114}),delay:.55}]},
+    bench:{name:'Love Train · Fenda de Cobertura',steps:[{type:'barrier',fx:'train',radius:7,offset:8,duration:1.8}]},
+    description:'Abre uma fenda fixa que desvia o primeiro projétil cuja trajetória a cruza. D4C desfere um golpe de 142% do Ataque após a abertura. Banco: fenda menor, sem ataque.'
+  },
+  av_sasuke:{
+    name:'Sasuke Uchiha',group:'Naruto',color:'Azul',role:'Combatente',tier:8,cd:[8,11],
+    main:{name:'Chidori · Investida Relâmpago',steps:[avGuard('ribs',.09),{type:'dash',fx:'chidori',ratio:1.85,speed:118,duration:.36,delay:.42}]},
+    bench:{name:'Chidori Senbon',steps:[avShot('chidori',.28,{magic:true,fan:[-.115,0,.115],radius:.8,delay:.32})]},
+    description:'As costelas do Susanoo dão escudo de 9% dos PV. Sasuke então investe com Chidori em linha reta e causa 185% do Ataque no contato. Banco: três agulhas de 28% da Magia cada.'
+  },
+  av_pain:{
+    name:'Pain',group:'Naruto',color:'Roxo',role:'Mágico',tier:7,cd:[9,12],
+    main:{name:'Shinra Tensei',steps:[avArea('gravity',1.50,17,{magic:true,push:8,delay:.44})]},
+    bench:{name:'Banshō Ten’in · Atração',steps:[avArea('gravity',.78,20,{magic:true,push:-6,delay:.39})]},
+    description:'Libera uma onda de 150% da Magia centrada na posição de Pain ao disparar e empurra 8 unidades. Banco: pulso de 78% da Magia que atrai 6 unidades.'
+  },
+  av_obito:{
+    name:'Obito Uchiha',group:'Naruto',color:'Laranja',role:'Guardião',tier:7,cd:[10,13],
+    main:{name:'Kamui · Distorção Espacial',steps:[avGuard('kamui',0,{evade:.95}),avArea('kamui',1.30,10,{magic:true,lock:true,slow:.32,delay:.59})]},
+    bench:{name:'Kamui · Intangibilidade',steps:[avGuard('kamui',0,{evade:.75})]},
+    description:'Evita um golpe direto por 0,95 s e abre um vórtice fixo que causa 130% da Magia e reduz a velocidade em 32%. Banco: concede ao ativo intangibilidade contra um golpe direto por 0,75 s.'
+  },
+  av_mihawk:{
+    name:'Dracule Mihawk',group:'One Piece',color:'Preto',role:'Combatente',tier:7,cd:[8,11],
+    main:{name:'Yoru · Corte da Lua Negra',steps:[avShot('yoru',1.78,{radius:7.3,range:72,speed:95,delay:.46})]},
+    bench:{name:'Yoru · Corte de Intercepção',steps:[avShot('yoru',.95,{radius:4.9,range:50,delay:.33})]},
+    description:'Yoru lança uma meia-lua verde larga em linha reta, 178% do Ataque. Banco: corte mais estreito de 95% do Ataque.'
+  },
+  av_doflamingo:{
+    name:'Donquixote Doflamingo',group:'One Piece',color:'Rosa',role:'Suporte',tier:6,cd:[7,10],
+    main:{name:'Ito Ito · Goshikito',steps:[avShot('ito',.48,{fan:[-.19,0,.19],range:49,speed:117,slow:.30,delay:.36})]},
+    bench:{name:'Ito Ito · Fio de Retenção',steps:[avShot('ito',.72,{range:48,slow:.36,delay:.28})]},
+    description:'Lança três feixes de fios, 48% do Ataque por feixe e 30% de lentidão. Banco: um feixe de 72% do Ataque e 36% de lentidão.'
+  },
+  av_teach:{
+    name:'Barba Negra',group:'One Piece',color:'Preto',role:'Mágico',tier:8,cd:[10,13],
+    main:{name:'Kurouzu · Ruptura da Gura Gura',steps:[avArea('dark',.76,13,{magic:true,lock:true,push:-7,pullToMark:true,slow:.30,delay:.42}),avArea('quake',1.10,15,{magic:true,lock:true,delay:.84})]},
+    bench:{name:'Gura Gura · Tremor de Apoio',steps:[avArea('quake',.92,11,{magic:true,lock:true,delay:.52})]},
+    description:'A escuridão puxa para a marca, causa 76% da Magia e aplica lentidão. O tremor acerta na mesma marca após 0,84 s por 110% da Magia. Banco: apenas um tremor menor de 92%.'
+  },
+  av_cell:{
+    name:'Cell',group:'Dragon Ball',color:'Verde',role:'Combatente',tier:7,cd:[8,11],
+    main:{name:'Kamehameha Perfeito',steps:[{type:'beam',fx:'cell',ratio:1.77,range:67,radius:2.1,duration:.24,delay:.58}]},
+    bench:{name:'Onda de Ki de Apoio',steps:[avShot('cell',.85,{range:50,speed:112,delay:.34})]},
+    description:'Carrega e dispara um feixe fixo que causa 177% do Ataque no primeiro contato. Banco: esfera de ki de 85% do Ataque.'
+  },
+  av_buu:{
+    name:'Majin Buu',group:'Dragon Ball',color:'Rosa',role:'Guardião',tier:7,cd:[9,12],
+    main:{name:'Regeneração · Esfera de Ki',steps:[avGuard('regen',0,{heal:.11}),avShot('buu',1.52,{magic:true,radius:2.3,speed:72,range:56,delay:.39})]},
+    bench:{name:'Majin · Regeneração de Apoio',steps:[avGuard('regen',0,{heal:.08})]},
+    description:'Restaura 11% dos PV máximos e dispara uma esfera rosa de 152% da Magia. Banco: restaura 8% dos PV máximos do aliado ativo.'
+  },
+  av_alphonse:{
+    name:'Alphonse Elric',group:'Fullmetal Alchemist',color:'Turquesa',role:'Guardião',tier:5,cd:[8,11],
+    main:{name:'Transmutação · Pilar de Pedra',steps:[avGuard('stonewall',.10),avArea('stonewall',1.22,9,{magic:true,lock:true,push:5,pullToMark:true,delay:.54})]},
+    bench:{name:'Transmutação · Muralha',steps:[avGuard('stonewall',.08)]},
+    description:'Recebe escudo de 10% dos PV e ergue um pilar em um ponto marcado, 122% da Magia e empurrão. Banco: dá ao ativo escudo de 8% dos PV de Alphonse.'
+  },
+  av_roy:{
+    name:'Roy Mustang',group:'Fullmetal Alchemist',color:'Vermelho',role:'Mágico',tier:6,cd:[7,10],
+    main:{name:'Alquimia de Fogo · Estalo',steps:[avArea('flame',1.23,11,{magic:true,lock:true,burn:true,delay:.45})]},
+    bench:{name:'Alquimia de Fogo · Faísca de Apoio',steps:[avShot('flame',.67,{magic:true,burn:true,range:43,delay:.31})]},
+    description:'Um estalo acende o ponto marcado, 123% da Magia, com quatro pulsos de queimadura de 10%. Banco: faísca móvel de 67% da Magia que também queima.'
+  }
+};
+
+const AV_BASICS={
+  av_kira:{name:'Projeção Explosiva',fx:'bomb',magic:true,ratio:.54,range:44,speed:84,radius:1.15,cd:2.8,delay:.19},
+  av_sasuke:{name:'Kusanagi · Corte Rápido',fx:'kusanagi',ratio:.70,range:12,radius:1.9,cd:2.45,delay:.15,melee:true},
+  av_pain:{name:'Receptor de Chakra',fx:'receiver',magic:true,ratio:.65,range:57,speed:96,radius:.85,cd:2.65,delay:.21},
+  av_mihawk:{name:'Yoru · Corte Rasteiro',fx:'yoru',ratio:.70,range:55,speed:84,radius:4.4,cd:2.7,delay:.22},
+  av_teach:{name:'Yami Yami · Esfera Sombria',fx:'dark',magic:true,ratio:.72,range:49,speed:75,radius:1.75,cd:2.9,delay:.24},
+  av_cell:{name:'Rajada Rápida de Ki',fx:'cell',ratio:.30,range:51,speed:108,radius:.86,cd:2.5,delay:.18,fan:[-.095,.095]},
+  av_roy:{name:'Estalo Rápido',fx:'flame',magic:true,ratio:.62,range:49,speed:101,radius:.98,cd:2.45,delay:.16}
+};
+
+const AV_BARRAGES={
+  av_jolyne:{name:'Stone Free · Ora Ora',fx:'stand_stone',ratio:.20,count:7,gap:.072,delay:.14,reach:23,range:17,speed:114,radius:1.05,spread:.11,cd:4.1},
+  av_kira:{name:'Killer Queen · Barragem Explosiva',fx:'stand_queen',ratio:.20,count:5,gap:.101,delay:.19,reach:19,range:14,speed:95,radius:1.18,spread:.075,cd:4.9},
+  av_diavolo:{name:'King Crimson · Barragem Carmesim',fx:'stand_king',ratio:.20,count:6,gap:.074,delay:.13,reach:21,range:16,speed:129,radius:1.14,spread:.083,cd:3.9},
+  av_valentine:{name:'D4C · Barragem Dimensional',fx:'stand_d4c',ratio:.20,count:6,gap:.088,delay:.18,reach:23,range:17,speed:108,radius:1.18,spread:.12,cd:4.5}
+};
+
+
+const primeKits = {
+ prime_tenchi: {
+  name:'Kami Tenchi', role:'Guardião', color:'Branco',
+  main:{name:'Manifestação Divina', cd:11, delay:.48, radius:19, ratio:1.95, shield:1.6},
+  bench:{name:'Véu da Criação', cd:9, delay:.34, radius:14, ratio:.90, shield:1.15},
+ },
+ prime_truth: {
+  name:'A Verdade', role:'Suporte', color:'Preto',
+  main:{name:'Portão da Verdade', cd:11, delay:.58, radius:18, ratio:1.85, toll:.30, duration:4000},
+  bench:{name:'Troca Equivalente', cd:9, delay:.42, radius:14, ratio:1.10, toll:.20, duration:3000},
+ },
+ prime_zeno: {
+  name:'Zeno', role:'Mágico', color:'Roxo',
+  main:{name:'Apagamento do Universo', cd:13, delay:.92, radius:21, ratio:2.85, shieldMultiplier:2},
+  bench:{name:'Apagamento Parcial', cd:10, delay:.62, radius:15, ratio:1.45, shieldMultiplier:1.5},
+ },
+};
+const primePercent = value => Math.round(value*100)+'%';
+function primeDescription(id, kit){
+ const format = cfg => {
+  const {name,cd,delay,radius,ratio,shield,toll,duration,shieldMultiplier} = cfg;
+  const effects = shield ? 'O escudo imediato de '+primePercent(shield)+' da Defesa protege a bola aliada, mesmo se a onda errar.'
+   : toll ? 'Ao causar dano aos PV, reduz o dano causado pelo alvo em '+primePercent(toll)+' por '+duration/1000+' s.'
+   : 'Causa '+shieldMultiplier.toLocaleString('pt-BR')+'× de dano a escudos comuns e apaga projéteis inimigos dentro da área no impacto.';
+  const location = id==='prime_tenchi' ? 'Zona acompanha a bola aliada até a onda.'
+   : id==='prime_truth' ? 'Portão fica fixo na posição da bola aliada ao conjurar.'
+   : 'Zona fixa na posição do inimigo na conjuração.';
+  return name+' · '+primePercent(ratio)+' da Magia · recarga '+cd+' s · preparo '+delay.toLocaleString('pt-BR')+' s · raio '+radius+' u. '+location+' '+effects;
+ };
+ return 'Campo — '+format(kit.main)+' Banco — '+format(kit.bench);
+}
+
+const PRIME_TIER=10;
+// One in ten million recruitable encounters, split evenly between the three characters.
+const PRIME_CHANCE=1e-7;
 const engine=(()=>{
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
 const DEFAULT_LIMIT = 60000;
@@ -321,7 +467,8 @@ class Combate {
   outgoingPower(source,damage,basic=false){
     const heaven=hasTrait(source,'Made in Heaven')?1.25:1;
     const nen=hasTrait(source,'Voto de Nen')?(source.nen?1.7:1.2):1;
-    return damage*heaven*nen*(basic&&source.weakenUntil>this.time?.65:1);
+    const toll=source.primeToll?.until>this.time?1-source.primeToll.ratio:1;
+    return damage*toll*heaven*nen*(basic&&source.weakenUntil>this.time?.65:1);
   }
 
   hit(source, target, attack = {}) {
@@ -372,6 +519,16 @@ class Combate {
         if (returnTarget) this.hit(vector, returnTarget, { ...attack, damage, reflected: true });
         return true;
       }
+    }
+    if(!area&&!reflected&&!attack.periodic&&damage>0&&victim.batchEvadeUntil>this.time){
+      victim.batchEvadeUntil=0;
+      this.record('esquiva',victim,source);
+      return false;
+    }
+    if(!area&&!reflected&&attack.projectile&&victim.batchBarrierUntil>this.time){
+      victim.batchBarrierUntil=0;
+      this.record('protege',victim,source);
+      return false;
     }
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
@@ -496,7 +653,7 @@ class Combate {
     }
     // O anúncio do especial entra antes dos efeitos dele no replay. Antes ele era registrado depois,
     // e um personagem que caía no contra-ataque ao próprio especial o "usava" já caído.
-    if(used&&actor.skill)this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
+    if(used&&actor.skill&&!AVULSOS[type]&&!primeKits[type])this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
     if(used&&role==='principal'&&hasTrait(actor,'The World')&&!actor.worldUsed){
       actor.worldUsed=true;this.freezeOwner=actor;this.freezeUntil=this.time+2000;
       actor.skillReady=this.time+Math.max(0,actor.skillReady-this.time)*.5;
@@ -510,6 +667,7 @@ class Combate {
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
     if(TOKYO_KITS[type]||singulars[type])return this.castMundo15(actor,target,type,role);
+    if(AVULSOS[type]||primeKits[type])return this.castBuild71(actor,target,type,role);
     if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
@@ -970,9 +1128,85 @@ class Combate {
         const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
         if(amount>0)this.heal(carrier,amount);
       }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
-        if(event.mundo15)this.resolveMundo15(event);
+        if(event.build71)this.resolveBuild71(event);
+        else if(event.mundo15)this.resolveMundo15(event);
         else this.resolveAvulsos(event);
       }
+    }
+  }
+
+  castBuild71(actor,target,type,role){
+    const bench=role==='reserva',carrier=bench?this.active(actor.side):actor;
+    if(!carrier||actor.skillReady>this.time)return false;
+    const prime=primeKits[type],kit=prime??AVULSOS[type];
+    const cfg=bench?kit.bench:kit.main;
+    actor.skillReady=this.time+1000*(prime?cfg.cd:kit.cd[+bench]);
+    this.record('especial',actor,target,{role,name:cfg.name});
+    if(prime){
+      if(cfg.shield){
+        carrier.shield=Math.max(carrier.shield,actor.defense*cfg.shield);
+        this.record('protege',actor,carrier,{shield:carrier.shield});
+      }
+      this.queueAvulsos({actor,carrier,target,cfg,prime:true,build71:true},cfg.delay);
+    }else{
+      for(const step of cfg.steps)
+        this.queueAvulsos({actor,carrier,target,cfg:step,build71:true},step.delay??0);
+    }
+    return true;
+  }
+
+  basicBuild71(actor,target){
+    const barrage=AV_BARRAGES[actor.kind];
+    const reach=distance(actor,target);
+    if(barrage&&reach<=barrage.reach&&(actor.batchBarrageAt??0)<=this.time){
+      actor.batchBarrageAt=this.time+barrage.cd*1000;
+      const cfg={...barrage,type:'shot',basic:true,range:barrage.reach};
+      for(let i=0;i<barrage.count;i++)
+        this.queueAvulsos({actor,carrier:actor,target,cfg,build71:true},barrage.delay+i*barrage.gap);
+      return true;
+    }
+    const basic=AV_BASICS[actor.kind];
+    if(!basic||reach>basic.range||(actor.batchBasicAt??0)>this.time)return false;
+    actor.batchBasicAt=this.time+basic.cd*1000;
+    this.queueAvulsos({actor,carrier:actor,target,cfg:{...basic,type:basic.melee?'wire':'shot',basic:true},build71:true},basic.delay);
+    return true;
+  }
+
+  resolveBuild71({actor,carrier,target,cfg,prime}){
+    if(cfg.type==='guard'){
+      if(cfg.shield){
+        carrier.shield=Math.max(carrier.shield,actor.maxHp*cfg.shield*(actor.sustain??1));
+        this.record('protege',actor,carrier,{shield:carrier.shield});
+      }
+      if(cfg.heal){
+        this.reserveHealing=actor!==carrier;
+        try{this.heal(carrier,carrier.maxHp*cfg.heal*(actor.sustain??1));}finally{this.reserveHealing=false;}
+      }
+      if(cfg.evade)carrier.batchEvadeUntil=this.time+cfg.evade*1000;
+      return;
+    }
+    if(cfg.type==='barrier'){
+      carrier.batchBarrierUntil=this.time+cfg.duration*1000;
+      return;
+    }
+    if(!this.present(target))return;
+    const area=prime||['area','wire','beam'].includes(cfg.type);
+    const range=cfg.type==='dash'?cfg.speed*cfg.duration:cfg.range??cfg.radius;
+    if(!cfg.lock&&!(prime&&actor.kind==='prime_zeno')&&distance(carrier,target)>range+4)return;
+    const magic=prime||!!cfg.magic,stat=magic?'magic':'attack';
+    for(const _ of cfg.fan??[0]){
+      if(!this.present(target))break;
+      const prev=target.hp;
+      this.hit(actor,target,{damage:actor[stat]*cfg.ratio,magic,area,skill:!cfg.basic,
+        projectile:cfg.type==='shot',shieldMultiplier:cfg.shieldMultiplier});
+      if(prev<=target.hp||!this.present(target))continue;
+      if(cfg.toll&&(!(target.primeToll?.until>this.time)||target.primeToll.ratio<=cfg.toll)){
+        target.primeToll={ratio:cfg.toll,until:this.time+cfg.duration};
+        this.record('enfraquece',actor,target);
+      }
+      if(cfg.burn)(this.slayerDots??=new Map()).set(target.id+'av_roy_burn',{
+        source:actor,target,damage:actor.magic*.1,magic:true,period:550,left:4,at:this.time+550
+      });
     }
   }
 
@@ -1068,7 +1302,7 @@ class Combate {
           this.beginAttack(actor);
           actor.nextBasic = this.time + actor.interval*this.pace(actor);
           actor.actions++;
-          if (!this.use(actor, target, actor.kind) || MAIN_SKILLS.has(actor.kind) && ['piccolo','ward','bulma','heal'].includes(actor.kind)) this.hit(actor, target, { skill: false, damage: actor.magicBasic ? actor.magic : actor.attack, magic: !!actor.magicBasic });
+          if ((!this.use(actor, target, actor.kind) || MAIN_SKILLS.has(actor.kind) && ['piccolo','ward','bulma','heal'].includes(actor.kind)) && !this.basicBuild71(actor,target)) this.hit(actor, target, { skill: false, damage: actor.magicBasic ? actor.magic : actor.attack, magic: !!actor.magicBasic });
         }
         if (this.mode === 'duelo') for (const reserve of this.teams[side]) {
           const ally = this.active(side);
@@ -1076,7 +1310,7 @@ class Combate {
           if (!ally || !target || !this.alive(reserve) || reserve === ally || this.blocked(reserve) || reserve.nextAssist > this.time) continue;
           reserve.nextAssist = this.time + 7000;
           if (reserve.healer) this.heal(ally, reserve.healer);
-          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
+          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind]||AVULSOS[reserve.kind]||primeKits[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
@@ -1327,7 +1561,8 @@ class Combate {
     const heaven=hasTrait(source,'Made in Heaven')?1.25:1;
     const nen=hasTrait(source,'Voto de Nen')?(source.nen?1.7:1.2):1;
     const rage=basic&&source.rageUntil>this.time?1+.08*source.rageBonus:1;
-    return damage*heaven*nen*rage*pucciMultiplier(source,this.time)*(basic&&source.invertedAttackUntil>this.time?1.35:1)*(basic&&source.weakenUntil>this.time?.65:1);
+    const toll=source.primeToll?.until>this.time?1-source.primeToll.ratio:1;
+    return damage*toll*heaven*nen*rage*pucciMultiplier(source,this.time)*(basic&&source.invertedAttackUntil>this.time?1.35:1)*(basic&&source.weakenUntil>this.time?.65:1);
   }
 
   hit(source, target, attack = {}) {
@@ -1477,6 +1712,7 @@ class Combate {
       this.record('projétil rebatido',victim,source);
       if(!elastic.bench)return false;
     }
+    if(this.arena&&newAvDefense(this.arena,victim,{...attack,damage,area,reflected}))return false;
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
     if(attack.breakBuff){
@@ -3719,7 +3955,308 @@ function tokyoStep(m){
   }
 }
 
+function newAvEffect(m,fx,phase,p,angle=0,extra={}){
+  (m.avEffects??=[]).push({fx,phase,...fatePoint(p),angle,born:m.t,duration:.42,...extra});
+}
+function newAvCast(m,f,enemy,role){
+  const kit=AVULSOS[f.kind],bench=role==='reserva',side=m.sides[f.side];
+  const carrier=side.team[side.slot],c=m.combat;
+  if(m.t<(f.avReady??0)||c.blocked(f)||!c.alive(f)||!c.present(carrier)||!c.present(enemy))return false;
+  f.ready=f.avReady=m.t+kit.cd[Number(bench)];
+  const ability=bench?kit.bench:kit.main;
+  c.record('especial',f,enemy,{name:ability.name,role});
+  announce(m,f,ability.name,role);
+  if(!bench)f.actions++;
+  const other=m.sides[1-f.side],angle=fateAngle(side,other),mark=fatePoint(other);
+  for(const cfg of ability.steps){
+    (m.avQueue??=[]).push({f,carrier,enemy,cfg,angle,mark,born:m.t,at:m.t+(cfg.delay??0)});
+  }
+  return true;
+}
+function newAvPosition(m,q){
+  const side=m.sides[q.f.side];
+  return q.cfg.lock?q.mark:side;
+}
+function newAvHurt(m,q,enemy,at,extra={}){
+  const c=m.combat,{cfg,f,angle}=q,other=m.sides[enemy.side];
+  const damage=f[cfg.magic?'magic':'attack']*cfg.ratio;
+  const attack={damage,magic:!!cfg.magic,skill:!cfg.basic,...extra};
+  const before=c.log.length;
+  c.hit(f,enemy,attack);
+  if(!c.log.slice(before).some(e=>e.type==='dano'&&e.actor===f.id&&e.target===enemy.id))return false;
+  newAvEffect(m,cfg.fx,'impact',at,angle,{radius:cfg.radius});
+  if(!c.present(enemy))return true;
+  if(cfg.slow){
+    const wasSlow=enemy.fateSlowUntil>c.time;
+    const until=Math.max(enemy.fateSlowUntil??0,c.time+1550);
+    applyNegative(enemy,'fateSlowUntil',until);
+    if(enemy.fateSlowUntil===until)enemy.fateSlowFactor=Math.min(wasSlow?(enemy.fateSlowFactor??1):1,1-cfg.slow);
+  }
+  if(cfg.burn)applyDot(m,f,enemy,'av_roy_burn',f.magic*.10,.55,4,{magic:true});
+  if(cfg.push){
+    const center=cfg.pullToMark?q.mark:m.sides[f.side];
+    const distance=Math.hypot(other.x-center.x,other.y-center.y);
+    if(distance>.001){
+      const displacement=cfg.push<0?Math.max(cfg.push,-distance):cfg.push;
+      Object.assign(other,fateArenaPoint(fateShift(other,fateAngle(center,other),displacement),R,R));
+    }
+  }
+  return true;
+}
+function newAvDefense(m,target,attack){
+  const shield=target.avDodge;
+  if(!shield||shield.until<=m.t||attack.area||attack.periodic||attack.reflected||attack.damage===0)return false;
+  delete target.avDodge;
+  m.avEffects=(m.avEffects??[]).filter(e=>!(e.phase==='guard'&&e.follow===target&&e.fx===shield.fx));
+  const p=m.sides[target.side];
+  newAvEffect(m,shield.fx,'evade',p,Math.atan2(p.vy,p.vx));
+  note(m,target.name+' · evitou um golpe direto');
+  return true;
+}
+function newAvLaunch(m,q,side){
+  for(const offset of q.cfg.fan??[0]){
+    const angle=q.angle+offset,p=fateArenaPoint(fateShift(side,angle,R),0,0);
+    m.shots.push({kind:'avShot',q,f:q.f,side:q.f.side,...p,angle,speed:q.cfg.speed,
+      radius:q.cfg.radius,left:q.cfg.range,born:m.t});
+  }
+}
+function newAvShotDistance(s){
+  const ux=Math.cos(s.angle),uy=Math.sin(s.angle);
+  const wallX=ux>0?(100-s.x)/ux:ux<0?-s.x/ux:Infinity;
+  const wallY=uy>0?(50-s.y)/uy:uy<0?-s.y/uy:Infinity;
+  return Math.max(0,Math.min(s.left??Infinity,s.speed*DT,wallX,wallY));
+}
+function newAvShotStep(m,s,target,other,previous){
+  const travel=newAvShotDistance(s),factor=travel/(s.speed*DT);
+  const ux=Math.cos(s.angle),uy=Math.sin(s.angle),[x,y]=previous[1-s.side];
+  const t=fateContact(s,{x,y},ux*travel-(other.x-x)*factor,uy*travel-(other.y-y)*factor,R+s.radius);
+  if(t>=0&&t<=1){
+    newAvHurt(m,{...s.q,angle:s.angle},target,fateShift(s,s.angle,travel*t),{projectile:true});
+    return false;
+  }
+  s.x+=ux*travel;s.y+=uy*travel;s.left-=travel;
+  if(s.left>1e-8&&travel>=s.speed*DT-1e-8)return true;
+  newAvEffect(m,s.q.cfg.fx,'fade',s,s.angle,{duration:.25});
+  return false;
+}
+function newAvLinePoint(from,angle,length,p){
+  const dx=Math.cos(angle),dy=Math.sin(angle);
+  const along=fateClamp((p.x-from.x)*dx+(p.y-from.y)*dy,0,length);
+  return {x:from.x+dx*along,y:from.y+dy*along};
+}
+function newAvLineContact(zone,from,to){
+  const a=newAvLinePoint(zone,zone.angle,zone.range,from);
+  const b=newAvLinePoint(zone,zone.angle,zone.range,to);
+  const x=from.x-a.x,y=from.y-a.y,dx=to.x-b.x-x,dy=to.y-b.y-y;
+  const t=fateClamp(-(x*dx+y*dy)/(dx*dx+dy*dy||1),0,1);
+  return Math.hypot(x+dx*t,y+dy*t)<=R+zone.radius;
+}
+function newAvBlockShot(m,s,previous){
+  if(!Number.isFinite(s.speed)||!Number.isFinite(s.angle)||['room','zone','echoArea','tremor','dominio','santuario'].includes(s.kind))return false;
+  const distance=newAvShotDistance(s);
+  if(distance===0)return false;
+  const dx=Math.cos(s.angle)*distance,dy=Math.sin(s.angle)*distance;
+  const other=m.sides[1-s.side],[ox,oy]=previous[1-s.side],factor=distance/(s.speed*DT);
+  const targetTime=fateContact(s,{x:ox,y:oy},dx-(other.x-ox)*factor,dy-(other.y-oy)*factor,R+(s.radius??0));
+  for(const w of m.avBarriers??[]){
+    if(w.side===s.side||w.used||w.until<=m.t||!m.combat.present(w.carrier))continue;
+    const ux=Math.cos(w.angle),uy=Math.sin(w.angle);
+    const speed=dx*ux+dy*uy;
+    if(Math.abs(speed)<1e-8)continue;
+    const t=((w.x-s.x)*ux+(w.y-s.y)*uy)/speed;
+    if(t<0||t>1||targetTime<t)continue;
+    const at={x:s.x+t*dx,y:s.y+t*dy};
+    if(Math.abs((at.y-w.y)*ux-(at.x-w.x)*uy)>w.radius+(s.radius??0))continue;
+    w.used=true;
+    newAvEffect(m,'train','redirect',at,w.angle+Math.PI/2,{duration:.48});
+    note(m,'Love Train · projétil desviado pela fenda');
+    return true;
+  }
+  return false;
+}
+function newAvStep(m,previous){
+  const c=m.combat;
+  m.avEffects=(m.avEffects??[]).filter(e=>m.t-e.born<e.duration);
+  m.avBarriers=(m.avBarriers??[]).filter(z=>!z.used&&z.until>m.t&&c.present(z.carrier));
+  m.avQueue=(m.avQueue??[]).filter(q=>{
+    const {f,cfg,carrier,enemy,angle}=q, side=m.sides[f.side],other=m.sides[1-f.side];
+    if(!c.alive(f)||!c.present(carrier)||!c.present(enemy)||c.blocked(f))return false;
+    if(q.at>m.t+1e-8)return true;
+    const point=newAvPosition(m,q),delta=cfg.delay??0;
+    switch(cfg.type){
+      case 'guard':
+        if(cfg.shield)grantShield(carrier,f.maxHp*cfg.shield);
+        if(cfg.heal){
+          c.reserveHealing=f!==carrier;
+          try{c.heal(carrier,carrier.maxHp*cfg.heal);}finally{c.reserveHealing=false;}
+        }
+        if(cfg.evade)carrier.avDodge={fx:cfg.fx,until:m.t+cfg.evade};
+        newAvEffect(m,cfg.fx,'guard',side,angle,{follow:carrier,duration:Math.max(.63,cfg.evade??0)});
+        break;
+      case 'barrier': {
+        const p=fateArenaPoint(fateShift(side,angle,cfg.offset),R,R);
+        m.avBarriers.push({side:f.side,carrier,...p,angle,until:m.t+cfg.duration,radius:cfg.radius});
+        break;
+      }
+      case 'shot':
+        newAvLaunch(m,q,side);
+        newAvEffect(m,cfg.fx,'release',side,angle,{duration:.20,radius:cfg.radius});
+        break;
+      case 'dash':
+        if(!side.dash)side.dash={av:q,born:m.t,angle,attack:{},speed:cfg.speed,duration:cfg.duration};
+        break;
+      case 'beam':
+      case 'wire':
+        (m.avLines??=[]).push({q,...fatePoint(side),angle,range:cfg.range,radius:cfg.radius,born:m.t,until:m.t+cfg.duration});
+        break;
+      case 'area':
+        newAvEffect(m,cfg.fx,'area',point,angle,{radius:cfg.radius,duration:cfg.fx==='flame'?.67:.50});
+        if(Math.hypot(other.x-point.x,other.y-point.y)<=R+cfg.radius)newAvHurt(m,q,enemy,other,{area:true});
+        else if(delta)note(m,f.name+' · o alvo saiu da área');
+        break;
+    }
+    return false;
+  });
+  m.avLines=(m.avLines??[]).filter(line=>{
+    const {q}=line,{f,enemy}=q;
+    if(line.until<=m.t||!c.alive(f)||!c.present(enemy))return false;
+    if(line.used)return true;
+    const [x,y]=previous[enemy.side],target=m.sides[enemy.side];
+    if(newAvLineContact(line,{x,y},target)){
+      line.used=true;
+      newAvHurt(m,q,enemy,target,{area:true});
+    }
+    return true;
+  });
+}
+
+function newAvBarrageInRange(m,f,enemy){
+  const kit=AV_BARRAGES[f.kind];
+  if(!kit||!enemy)return false;
+  const source=m.sides[f.side],target=m.sides[enemy.side];
+  return Math.hypot(target.x-source.x,target.y-source.y)<=kit.reach;
+}
+
+function newAvBasicCast(m,f,enemy,barrage){
+  const kit=(barrage?AV_BARRAGES:AV_BASICS)[f.kind],c=m.combat;
+  if(!kit||!enemy||!c.present(f)||!c.present(enemy)||c.blocked(f))return false;
+  const side=m.sides[f.side],other=m.sides[enemy.side];
+  if(side.team[side.slot]!==f||m.avBasicQueue?.some(q=>q.f===f))return false;
+  if(barrage&&!newAvBarrageInRange(m,f,enemy))return false;
+  const ready=barrage?(f.avBarrageReady??0):f.nextBasic;
+  const time=barrage?m.t:c.time;
+  if(ready>time+1e-8)return false;
+  if(barrage)f.avBarrageReady=m.t+kit.cd*basicAcceleration(m,f);
+  else f.nextBasic=c.time+kit.cd*1000*basicAcceleration(m,f);
+  c.beginAttack(f);
+  if(spendLostAction(m,f))return false;
+  f.actions++;
+  const q={f,enemy,fx:kit.fx,cfg:{...kit,basic:true},barrage,index:0,
+    angle:fateAngle(side,other),born:m.t,next:m.t+kit.delay};
+  (m.avBasicQueue??=[]).push(q);
+  note(m,f.name+' · '+kit.name);
+  return true;
+}
+
+function newAvBasicStep(m){
+  const c=m.combat;
+  m.avBasicQueue=(m.avBasicQueue??[]).filter(q=>{
+    const {f,enemy,cfg,barrage,angle}=q,side=m.sides[f.side],target=m.sides[enemy.side];
+    if(side.team[side.slot]!==f||!c.present(f)||!c.present(enemy)||c.blocked(f))return false;
+    if(m.t+1e-8<q.next)return true;
+    if(barrage){
+      const n=q.index++,hand=n%2?1:-1;
+      const direction=angle+hand*cfg.spread*(n%3===2?1.45:1);
+      const origin=fateShift(side,angle+Math.PI/2,hand*1.4);
+      newAvLaunch(m,{...q,angle:direction},origin);
+      newAvEffect(m,cfg.fx,'punch',origin,direction,{duration:.17,hand});
+      q.next+=cfg.gap;
+      return q.index<cfg.count;
+    }
+    if(cfg.melee){
+      const closest=newAvLinePoint(side,angle,cfg.range,target);
+      if(Math.hypot(target.x-closest.x,target.y-closest.y)<=R+cfg.radius)newAvHurt(m,q,enemy,closest);
+    }else newAvLaunch(m,q,side);
+    newAvEffect(m,cfg.fx,'release',side,angle,{duration:.25,radius:cfg.radius});
+    return false;
+  });
+  for(const side of m.sides){
+    const f=side.team[side.slot];
+    if(!f)continue;
+    const other=m.sides[1-f.side],enemy=other.team[other.slot];
+    if(!c.present(f)||!enemy||!c.present(enemy)||c.blocked(f)||side.dash)continue;
+    if(newAvBarrageInRange(m,f,enemy)){
+      if(newAvBasicCast(m,f,enemy,true))continue;
+    }
+    const basic=AV_BASICS[f.kind];
+    if(basic&&Math.hypot(side.x-other.x,side.y-other.y)<=basic.range+R)newAvBasicCast(m,f,enemy,false);
+  }
+}
+
+
+function primeCast(m, f, enemy, role){
+ const bench = role==='reserva', cfg = primeKits[f.kind][bench?'bench':'main'];
+ const side = m.sides[f.side], carrier = side.team[side.slot], c = m.combat;
+ if((f.primeReady??0)>m.t || !c.present(carrier) || !c.present(enemy) || c.blocked(f))return false;
+ f.ready = f.primeReady = m.t+cfg.cd;
+ if(!bench)f.actions++;
+ c.record('especial',f,enemy,{role,name:cfg.name});
+ announce(m,f,cfg.name,role);
+ const origin = fatePoint(f.kind==='prime_zeno'?m.sides[enemy.side]:side);
+ (m.primeMoves??=[]).push({f,carrier,enemy,cfg,origin,born:m.t,impactAt:m.t+cfg.delay});
+ if(cfg.shield){
+  grantShield(carrier,f.defense*cfg.shield);
+  carrier.primeShieldUntil = m.t+1.3;
+ }
+ return true;
+}
+function primeInRadius(p, center, radius){
+ return Math.hypot(p.x-center.x,p.y-center.y)<=radius;
+}
+function primeErase(m, f, origin, radius){
+ let erased = 0;
+ for(const group of ['shots','starShots']){
+  m[group] = m[group].filter(shot=>{
+   const side = shot.side??shot.f?.side;
+   const projectile = group==='starShots' || (Number.isFinite(shot.speed)&&shot.speed>0&&!['zone','room','dominio','santuario','echoArea','tremor'].includes(shot.kind));
+   if(side!==1-f.side || !projectile || !primeInRadius(shot,origin,radius))return true;
+   (m.primeFx??=[]).push({kind:'erase',point:fatePoint(shot),radius:2,born:m.t});
+   erased++;
+   return false;
+  });
+ }
+ if(erased)note(m,'Zeno · '+erased+(erased===1?' projétil apagado':' projéteis apagados'));
+}
+function primeStep(m){
+ m.primeFx = (m.primeFx??[]).filter(fx=>m.t-fx.born<.68);
+ m.primeMoves = (m.primeMoves??[]).filter(q=>{
+  const {f,carrier,enemy,cfg} = q, c = m.combat;
+  if(!c.alive(f) || !c.present(carrier) || !c.present(enemy) || c.blocked(f))return false;
+  if(m.t<q.impactAt-1e-8)return true;
+  const point = fatePoint(f.kind==='prime_tenchi'?m.sides[f.side]:q.origin);
+  m.primeFx.push({kind:f.kind,point,radius:cfg.radius,born:m.t});
+  if(cfg.shieldMultiplier)primeErase(m,f,point,cfg.radius);
+  if(!primeInRadius(m.sides[enemy.side],point,cfg.radius+R)){
+   note(m,cfg.name+' · o alvo saiu da área');
+   return false;
+  }
+  const priorHp = enemy.hp;
+  c.hit(f,enemy,{damage:f.magic*cfg.ratio,magic:true,area:true,shieldMultiplier:cfg.shieldMultiplier});
+  if(cfg.toll && c.alive(enemy) && enemy.hp<priorHp){
+   const until = c.time+cfg.duration;
+   if(!enemy.primeToll || enemy.primeToll.until<=c.time || enemy.primeToll.ratio<=cfg.toll){
+    enemy.primeToll = {ratio:cfg.toll,until};
+    note(m,'Troca equivalente · dano do alvo −'+primePercent(cfg.toll));
+   }
+  }
+  return false;
+ });
+}
+
+
 function arenaCast(m,f,enemy,role){
+  if(AVULSOS[f.kind])return newAvCast(m,f,enemy,role);
+  if(primeKits[f.kind])return primeCast(m,f,enemy,role);
   if(TOKYO_KITS[f.kind])return tokyoCast(m,f,enemy,role);
   if(singulars[f.kind])return singularCast(m,f,enemy,role);
   if(singularSkills[f.kind])return castSingular(m,f,role);
@@ -4253,6 +4790,8 @@ function resolveShots(m,previous){
   m.shots=m.shots.filter(s=>{
     const caster=m.sides[s.side],other=m.sides[1-s.side],victim=other.team[other.slot];
     if(!m.combat.alive(s.f)||!victim||!m.combat.present(victim))return false;
+    if(m.avBarriers?.length&&newAvBlockShot(m,s,previous))return false;
+    if(s.kind==='avShot')return newAvShotStep(m,s,victim,other,previous);
     if(s.kind==='tokyoShot')return tokyoShotStep(m,s,victim,other,previous);
     if(s.visual){
       const distance=Math.min(s.range-(s.traveled??0),s.speed*DT);
@@ -4514,6 +5053,11 @@ function stepDuel(m){
     s.x=x+t*(s.x-x);s.y=y+t*(s.y-y);
     delete s.dash;
     const flash={kind:'rei',x:(s.x+ox+t*(o.x-ox))/2,y:(s.y+oy+t*(o.y-oy))/2,time:m.t,angle:dash.angle};
+    if(dash.av){
+      newAvHurt(m,dash.av,enemy,flash,{dash:true});
+      delete s.avDashEnd;
+      return;
+    }
     if(dash.tokyo){
       delete s.tokyoDashEnd;
       tokyoDashHit(m,dash,enemy,flash);
@@ -4581,7 +5125,7 @@ function stepDuel(m){
     for(const i of order){
       const f=active[i],g=active[1-i];
       if(!combat.present(f)||!combat.present(g)||combat.blocked(f))continue;
-      if(mageShots[f.kind]||f.kind==='m_josuke')continue;
+      if(mageShots[f.kind]||AV_BASICS[f.kind]||AV_BARRAGES[f.kind]||f.kind==='m_josuke')continue;
       const speed=basicAcceleration(m,f);
       if((speed===1?m.contact:f.contactReady??0)>m.t)continue;
       f.contactReady=m.t+.45*speed;
@@ -4637,6 +5181,9 @@ function stepDuel(m){
   stepGround(m);
   mythStep(m);thirdTicks(m);divineStep(m,previous);
   stepSingular(m,previous);
+  if(m.avQueue||m.avLines||m.avBarriers||m.avEffects)newAvStep(m,previous);
+  if(m.avBasicQueue||active.some(f=>AV_BASICS[f.kind]||AV_BARRAGES[f.kind]))newAvBasicStep(m);
+  if(m.primeMoves||m.primeFx)primeStep(m);
   resolveShots(m,previous);
   stepBossMoves(m);
   stepSlayerMoves(m);
@@ -4903,7 +5450,7 @@ const worldOf = state=>WORLDS[state.world??0];
 const MAX_LEVEL=WORLDS.length*10;
 const levelCap = state=>Math.min(MAX_LEVEL,10*(1+(state.unlocked??0)));
 const COLORS = {Verde:'#71dd9f',Laranja:'#ffab68',Amarelo:'#f5d66c',Azul:'#83baff',Branco:'#ecebff',Roxo:'#cc95ff',Rosa:'#f592bc',Preto:'#a8a2be',Vermelho:'#ff8290',Turquesa:'#70e1da',Dourado:'#ffe28a'};
-const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular'];
+const TIERS = ['Comum','Incomum','Rara','Épica','Mítica','Divina','Secreta','Transcendente','Singular','Prime'];
 // PV, ataque, magia, defesa, resistência e velocidade no nível 1, antes da função.
 // Degrau de +22% a +30% por raridade, garantindo Tier N Normal < Tier N Shiny (+12%) < Tier N+1 Normal.
 const baseStats = [
@@ -4915,7 +5462,8 @@ const baseStats = [
   [290, 58, 58, 35, 35, 112],
   [370, 74, 74, 44, 44, 116],
   [480, 96, 96, 58, 58, 120],
-  [590, 118, 118, 71, 71, 124]
+  [590, 118, 118, 71, 71, 124],
+  [740, 148, 148, 89, 89, 130]
 ];
 const roles = {Combatente:[.10,.25,-.15,0,0,0],Guardião:[.25,-.10,0,.25,.15,0],Mágico:[-.15,0,.30,0,.10,0],Suporte:[0,-.15,.15,0,.15,.05]};
 const roster = [
@@ -5121,8 +5669,44 @@ const roster = [
   ["tokyo-kaneki", "Ken Kaneki", 6, "Vermelho", "Combatente", "tg_kaneki", "Rinkaku · Presas e Regeneração", ["Tokyo Ghoul", {"attack": 13}], "ap-tokyo-kaneki", "Tokyo Ghoul"],
   ["tokyo-arima", "Kishou Arima", 7, "Branco", "Combatente", "tg_arima", "IXA · Estocada / Narukami", ["Tokyo Ghoul", {"attack": 15}], "ap-tokyo-arima", "Tokyo Ghoul"],
   ["tokyo-eto", "Eto Yoshimura", 8, "Preto", "Guardião", "tg_eto", "Coruja de Um Olho · Ruptura Kakuja", ["Tokyo Ghoul", {"defense": 17}], "ap-tokyo-eto", "Tokyo Ghoul"],
+  ["jolyne", "Jolyne Cujoh", 6, "Verde", "Suporte", "av_jolyne", "Stone Free · Rede de Fios", ["JoJo", {"resistance": 13}], "ap-jolyne", "JoJo"],
+  ["yoshikage-kira", "Yoshikage Kira", 6, "Roxo", "Mágico", "av_kira", "Killer Queen · Primeira Bomba", ["JoJo", {"magic": 13}], "ap-yoshikage-kira", "JoJo"],
+  ["diavolo", "Diavolo", 7, "Vermelho", "Combatente", "av_diavolo", "King Crimson · Tempo Apagado", ["JoJo", {"attack": 15}], "ap-diavolo", "JoJo"],
+  ["funny-valentine", "Funny Valentine", 8, "Dourado", "Guardião", "av_valentine", "D4C · Love Train", ["JoJo", {"defense": 18}], "ap-funny-valentine", "JoJo"],
+  ["sasuke-uchiha", "Sasuke Uchiha", 8, "Azul", "Combatente", "av_sasuke", "Chidori · Investida Relâmpago", ["Naruto", {"attack": 18}], "ap-sasuke-uchiha", "Naruto"],
+  ["pain", "Pain", 7, "Roxo", "Mágico", "av_pain", "Shinra Tensei", ["Naruto", {"magic": 15}], "ap-pain", "Naruto"],
+  ["obito-uchiha", "Obito Uchiha", 7, "Laranja", "Guardião", "av_obito", "Kamui · Distorção Espacial", ["Naruto", {"defense": 15}], "ap-obito-uchiha", "Naruto"],
+  ["mihawk", "Dracule Mihawk", 7, "Preto", "Combatente", "av_mihawk", "Yoru · Corte da Lua Negra", ["One Piece", {"attack": 15}], "ap-mihawk", "One Piece"],
+  ["doflamingo", "Donquixote Doflamingo", 6, "Rosa", "Suporte", "av_doflamingo", "Ito Ito · Goshikito", ["One Piece", {"resistance": 13}], "ap-doflamingo", "One Piece"],
+  ["marshall-d-teach", "Barba Negra", 8, "Preto", "Mágico", "av_teach", "Kurouzu · Ruptura da Gura Gura", ["One Piece", {"magic": 18}], "ap-marshall-d-teach", "One Piece"],
+  ["cell", "Cell", 7, "Verde", "Combatente", "av_cell", "Kamehameha Perfeito", ["Dragon Ball", {"attack": 15}], "ap-cell", "Dragon Ball"],
+  ["majin-buu", "Majin Buu", 7, "Rosa", "Guardião", "av_buu", "Regeneração · Esfera de Ki", ["Dragon Ball", {"defense": 15}], "ap-majin-buu", "Dragon Ball"],
+  ["alphonse-elric", "Alphonse Elric", 5, "Turquesa", "Guardião", "av_alphonse", "Transmutação · Pilar de Pedra", ["Fullmetal Alchemist", {"defense": 11}], "ap-alphonse-elric", "Fullmetal Alchemist"],
+  ["roy-mustang", "Roy Mustang", 6, "Vermelho", "Mágico", "av_roy", "Alquimia de Fogo · Estalo", ["Fullmetal Alchemist", {"magic": 13}], "ap-roy-mustang", "Fullmetal Alchemist"],
+  ["prime_tenchi", "Kami Tenchi", 10, "Branco", "Guardião", "prime_tenchi", "Manifestação Divina", ["Equipe", {"hp": 16, "defense": 20}], "ap-prime-tenchi", "Tenchi Muyo!"],
+  ["prime_truth", "A Verdade", 10, "Preto", "Suporte", "prime_truth", "Portão da Verdade", ["Equipe", {"magic": 20, "resistance": 16}], "ap-prime-truth", "Fullmetal Alchemist"],
+  ["prime_zeno", "Zeno", 10, "Roxo", "Mágico", "prime_zeno", "Apagamento do Universo", ["Equipe", {"magic": 22, "attack": 14}], "ap-prime-zeno", "Dragon Ball"],
+
 ];
 const approvedArt = {
+  'jolyne':'jolyne',
+  'yoshikage-kira':'yoshikage-kira',
+  'diavolo':'diavolo',
+  'funny-valentine':'funny-valentine',
+  'sasuke-uchiha':'sasuke-uchiha',
+  'pain':'pain',
+  'obito-uchiha':'obito-uchiha',
+  'mihawk':'mihawk',
+  'doflamingo':'doflamingo',
+  'marshall-d-teach':'marshall-d-teach',
+  'cell':'cell',
+  'majin-buu':'majin-buu',
+  'alphonse-elric':'alphonse-elric',
+  'roy-mustang':'roy-mustang',
+  'prime_tenchi':'prime-tenchi',
+  'prime_truth':'prime-truth',
+  'prime_zeno':'prime-zeno',
+
   "jotaro-over-heaven":"jotaro-over-heaven",
   "jin-mori-nirvana":"jin-mori-nirvana",
   "aizen-transcendente":"aizen-transcendente",
@@ -5337,6 +5921,13 @@ const CHARACTERS = Object.fromEntries(roster.map(([id,name,tier,color,role,kind,
     sprite:approvedArt[id]?'ap-'+approvedArt[id]:sprite,universe}];
 }));
 const SKILL_EFFECTS = {
+  ...Object.fromEntries(Object.entries(AVULSOS).map(([id,kit])=>{
+    const basic=AV_BASICS[id],barrage=AV_BARRAGES[id];
+    const basicText=basic?' Básico · '+basic.name+' · '+Math.round(basic.ratio*100)+'% '+(basic.magic?'da Magia':'do Ataque')+(basic.fan?' por projétil':'')+' · '+basic.cd+' s.':'';
+    const barrageText=barrage?' '+barrage.name+' · '+barrage.count+' socos de 20% do Ataque, a até '+barrage.reach+' unidades · '+barrage.cd+' s.':'';
+    return [id,kit.description+' Recargas campo/banco · '+kit.cd.join(' / ')+' s.'+basicText+barrageText];
+  })),
+  ...Object.fromEntries(Object.entries(primeKits).map(([id,kit])=>[id,primeDescription(id,kit)])),
   oh_jotaro:"O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.",
   oh_mori:"Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.",
   oh_aizen:"Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.",
@@ -5672,6 +6263,10 @@ function loadoutChance(names){
   }
   return [0,.95,.0495,.0005][names.length]*orders(weights,TRAITS.reduce((n,t)=>n+1/t.odds,0));
 }
+function protectedRerollTraits(state,unit,slot,lockTrait){
+  const names=Array.isArray(state.rerollProtection)?state.rerollProtection:[];
+  return slotTraits(unit,slot).filter(name=>name!==lockTrait&&names.includes(name)).sort();
+}
 function changeTraitSlot(state,action){
   const {uid,slot}=action;
   const unit=state.collection.find(u=>u.uid===uid);
@@ -5684,6 +6279,12 @@ function changeTraitSlot(state,action){
     if(useCatalyst&&!((state.items?.catalyst??0)>=1))return false;
     if(lockTrait){
       if(!((state.items?.traitLock??0)>=1)||!slots[slot].includes(lockTrait))return false;
+    }
+    const protectedNames=protectedRerollTraits(state,unit,slot,lockTrait);
+    if(protectedNames.length){
+      const confirmed=action.confirmedTraits;
+      if(!Array.isArray(confirmed)||confirmed.length!==protectedNames.length
+        ||!protectedNames.every((name,i)=>name===confirmed[i]))return false;
     }
     const pity=(state.traitPity??0)+1>=TRAIT_PITY_LIMIT;
     state.traitRolls=(state.traitRolls??0)+1;
@@ -5724,7 +6325,7 @@ function fighter(unit, coords=[55,50], leader=null, tactical=false, mastery=null
     return Math.round(base*(1+roles[card.role][i])*(1+(starterBonus[card.id]?.[i]||0))*(1+buffs.reduce((sum,b)=>sum+b[i],0))*(1+(aura[i]||0))*sBoost*mBoost*(i===5?1:growth*(unit.shiny?1.12:1)));
   });
   const [x,y]=coords;
-  return {...card,stars,signatureAssist:card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
+  return {...card,stars,signatureAssist:!!(AVULSOS[card.kind]||primeKits[card.kind])||card.kind==='tg_rize'||card.id==='aura'||card.id!=='sword-kim-dokja'&&card.tier>=5&&card.role==='Suporte', uid:unit.uid,trait:unit.trait,traits:names,nen:names.includes("Voto de Nen")&&unit.nen===true, level, x,y,hp,attack,magic,defense,resistance,speed,scale:growth,interval:tactical?Math.max(600,Math.round(300000/speed/100)*100):3000,magicBasic:card.role==='Mágico'||card.role==='Suporte',evade:names.includes('Instinto Superior')?2:0,survive:names.includes('Zenkai')?1:0,sprite:spriteFor(unit)};
 }
 
 function chachaBlock(keyWords, counter, nonce0, nonce1){
@@ -5786,35 +6387,36 @@ function recruitWeights(rarePercent){
 function recruitRates(luckPercent,rastreioPercent){
   return {encounter:Math.min(50,luckPercent),rare:Math.min(65,rastreioPercent*(100+Math.max(0,luckPercent-50))/100)};
 }
-function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES.rastreio.values[0],shinyBoost=0,traitBoost=0){
+function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES.rastreio.values[0],shinyBoost=0,traitBoost=0,allowPrime=true){
   const rates=recruitRates(luck*100,rarePercent);
   const chance=rates.encounter/100;
   if(random()>=chance) return null;
   let p=random(),tier=1;
+  const prime=allowPrime&&p>=1-PRIME_CHANCE;
   const weights=recruitWeights(rates.rare);
   for(const weight of weights){if(p<weight)break;p-=weight;tier++;}
-  tier=Math.min(tier,TIERS.length);
+  tier=prime?PRIME_TIER:Math.min(tier,weights.length);
   const eligible=recruitPools[tier-1];
   const expansion=expansionUniverses.has(universe);
   const pool=expansion?eligible.filter(c=>c.universe===universe||!expansionRecruits.has(c.id)):oldRecruitPools[tier-1];
-  const local=pool.filter(c=>c.universe===universe);
+  const local=prime?[]:pool.filter(c=>c.universe===universe);
   // Níveis de raridade conservam as chances existentes. Só o sorteio dentro da raridade muda por região.
   const extraTickets=expansion?19:1;
   const total=pool.length+extraTickets*local.length;
   const ticket=Math.floor(random()*total);
   const card=ticket<pool.length?pool[ticket]:local[(ticket-pool.length)%local.length];
-  const cardChance=(card.universe===universe?1+extraTickets:1)/total;
-  const baseShiny=tier>=7?.10:.05;
+  const cardChance=(local.includes(card)?1+extraTickets:1)/total;
+  const baseShiny=tier>=7&&!prime?.10:.05;
   const shinyP=Math.min(.25,baseShiny*(1+shinyBoost));
   const shiny=random()<shinyP;
   const trait=pickTrait(random,traitBoost);
   const traitMult=t=>isEpicTrait(t)?(1+traitBoost):1;
   const totalTraitP=TRAITS.reduce((sum,t)=>sum+traitMult(t)/t.odds,0);
   const traitP=trait?traitMult(trait)/trait.odds:Math.max(.05,1-totalTraitP);
-  return {id:card.id,shiny,trait:trait?.name??null,oddsBasis:'recruitable',odds:Math.round(1/(weights[tier-1]*cardChance*(shiny?shinyP:1-shinyP)*traitP))};
+  return {id:card.id,shiny,trait:trait?.name??null,oddsBasis:'recruitable',odds:Math.round(1/((prime?PRIME_CHANCE:weights[tier-1]-(allowPrime&&tier===weights.length?PRIME_CHANCE:0))*cardChance*(shiny?shinyP:1-shinyP)*traitP))};
 }
 
-const SALE_PRICES=[8,20,50,125,350,1000,3500,12000,40000];
+const SALE_PRICES=[8,20,50,125,350,1000,3500,12000,40000,120000];
 const RECOVERY_MS=20000;
 function readyAt(state,uid){
   return Math.max(state.partyRecovery??0,state.recovery?.[uid]??0);
@@ -5851,15 +6453,20 @@ function makeBattle(state,start,boss=false,towerFloor=0){
   const mastery=dexMastery(state);
   const team=available.map(uid=>fighter(state.collection.find(c=>c.uid===uid),state.positions[uid],available.includes(leader?.uid)?CHARACTERS[leader.id]:null,!!special,mastery));
   const level=towerFloor?90+towerFloor:special?special.level:Math.max(area.levels[0],Math.min(area.levels[1],maxLevel(state)+Math.floor(random()*3)-1));
-  const recruit=special?null:rollRecruit(random,upgradeValue(state,'sorte')/100,world.universe,upgradeValue(state,'rastreio'),upgradeValue(state,'brilho')/100,upgradeValue(state,'sintonia')/100);
+  const recruit=special?null:rollRecruit(random,upgradeValue(state,'sorte')/100,world.universe,upgradeValue(state,'rastreio'),upgradeValue(state,'brilho')/100,upgradeValue(state,'sintonia')/100,typeof state.seed==='string');
   const grow=scale(level)*(towerFloor?1+.06*(towerFloor-1):1);
   const bonus=enemyBonuses[Math.min(enemyBonuses.length-1,encounterWorld)];
   const hpBonus=boss?bonus.bossHp:elite?(bonus.hp+bonus.bossHp)/2:bonus.hp;
   const damageBonus=boss?bonus.bossDamage:elite?(bonus.damage+bonus.bossDamage)/2:bonus.damage;
   const [rawHp,rawPower,def,res]=(special?.base??area.base).map(x=>Math.round(x*grow));
-  const hp=Math.round(rawHp*(1+hpBonus)),power=Math.round(rawPower*(1+damageBonus));
+  // Campaign bosses follow the same level curve as a team at the cap of this map.
+  // Keep the first map as the anchor. Elite, tower and raid retain their existing curves.
+  const hp=boss&&!towerFloor
+    ?Math.round(1155*scale(Math.min(MAX_LEVEL,10*(encounterWorld+1)))/scale(10)*(1+encounterWorld*.10))
+    :Math.round(rawHp*(1+hpBonus));
+  const power=Math.round(rawPower*(1+damageBonus));
   const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
-  const candidate = recruit ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
+  const candidate = recruit && CHARACTERS[recruit.id].tier!==PRIME_TIER ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
   // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
   // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
   const enemy = candidate ? {...baseEnemy,...(grow>scale(100)?{sustain:(scale(100)/grow)**2}:{}),name:candidate.name,sprite:candidate.sprite,skill:candidate.skill,trait:candidate.trait,color:candidate.color,kind:candidate.kind, hp:Math.max(hp,Math.round(candidate.hp*1.65)),attack:Math.max(power,candidate.attack),magic:Math.max(power,candidate.magic),magicBasic:candidate.magicBasic,defense:Math.max(def,candidate.defense),resistance:Math.max(res,candidate.resistance),evade:candidate.evade,survive:candidate.survive} : baseEnemy;
@@ -5992,15 +6599,14 @@ function settle(state,battle){
       const serial=1+(state.serials?.[key]??state.collection.reduce((max,c)=>c.id===id&&!!c.shiny===!!shiny?Math.max(max,c.serial):max,0));
       (state.serials??={})[key]=serial;
       const copy={...battle.recruit,uid:`catch-${state.index}`,xp:xpTo(Math.min(levelCap(state),battle.level)),serial};
-      recordDex(state,copy);
       const tier=CHARACTERS[id].tier;
-      if(saleMatches(state.autoSell,copy,state.collection)){
+      if(tier!==PRIME_TIER&&saleMatches(state.autoSell,copy,state.collection)){
+        recordDex(state,copy);
         entry.sold=copy;entry.saleGold=SALE_PRICES[tier-1];entry.gold+=entry.saleGold;state.gold+=entry.saleGold;
         if(tier>=5){state.items??={};state.items.essence=(state.items.essence??0)+(tier-4);}
       }else{
-        state.collection.push(copy);
+        addCapture(state,copy);
         entry.recruit=copy;
-        if(tier===9)state.singularDiscovered=true;
       }
     }
     if(battle.boss && !battle.towerFloor){
@@ -6311,7 +6917,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:8,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:9,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
   return true;
 }
 function challenge(state,now){
@@ -6496,6 +7102,13 @@ function recordDex(state,unit){
     if(!traits.includes(name))traits.push(name);
   }
 }
+function addCapture(state,unit){
+  recordDex(state,unit);
+  state.collection.push(unit);
+  const tier=CHARACTERS[unit.id].tier;
+  if(tier===9)state.singularDiscovered=true;
+  if(tier>=9)(state.primeScenes??={})[unit.id]??={uid:unit.uid,seen:false};
+}
 function dexSummary(state){
   const normal=new Set(Array.isArray(state.dex?.normal)?state.dex.normal:[]);
   const shiny=new Set(Array.isArray(state.dex?.shiny)?state.dex.shiny:[]);
@@ -6512,7 +7125,7 @@ function dexSummary(state){
     if(!worldsByUniverse.has(w.universe))worldsByUniverse.set(w.universe,[]);
     worldsByUniverse.get(w.universe).push(w.name);
   }
-  const characters=Object.values(CHARACTERS).map(c=>({
+  const characters=Object.values(CHARACTERS).filter(c=>c.tier!==PRIME_TIER).map(c=>({
     ...c,normal:normal.has(c.id),shiny:shiny.has(c.id),seen:normal.has(c.id)||shiny.has(c.id),
     count:counts.get(c.id)??0,worlds:worldsByUniverse.get(c.universe)??[]
   })).sort((a,b)=>a.tier-b.tier||a.name.localeCompare(b.name,'pt-BR'));
@@ -6790,6 +7403,12 @@ function applyGameAction(state,action,now,confirmedSale=null){
       }
       return true;
     }
+    case 'setRerollProtection': {
+      if(!Array.isArray(action.traits)||action.traits.length>TRAITS.length
+        ||action.traits.some(name=>!TRAITS.some(t=>t.name===name)))return false;
+      state.rerollProtection=[...new Set(action.traits)];
+      return true;
+    }
     case 'reroll': case 'equipTraitSlot': return changeTraitSlot(state,action);
     case 'raid': case 'tower': case 'weeklyTower': return ballChallenge(state,action,now);
     case 'nen': {
@@ -6878,20 +7497,30 @@ function applyGameAction(state,action,now,confirmedSale=null){
     }
     case 'autoFormation': return Array.isArray(action.team)?applySuggestedFormation(state,action,now):autoFormation(state,action.mode??'power',now);
     case 'formationPreset': return applyFormationPreset(state,action.preset);
+    case 'watchPrime': {
+      if(!(CHARACTERS[action.id]?.tier>=9))return false;
+      const scene=state.primeScenes?.[action.id];
+      if(!scene||scene.seen!==false||!state.collection.some(u=>u.id===action.id))return false;
+      const report=state.awayReports?.find(r=>r.recruitUids?.includes(scene.uid));
+      if(report&&(state.awayReports[0]!==report||action.reportEnd!==report.end))return false;
+      if(state.awayWindow?.recruitUids?.includes(scene.uid))return false;
+      scene.seen=true;
+      return true;
+    }
     case 'sell': return sellUnit(state,action.uid)!==false;
     default: return false;
   }
 }
-return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,raritySellCandidates,raritySaleSnapshot,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction};
+return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,raritySellCandidates,raritySaleSnapshot,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction,xpTo,recruitPools,addCapture};
 })();
-const {advance,advanceWithPresence,applyGameAction,raritySellCandidates,raritySaleSnapshot,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims,AFK_ENCOUNTER_LIMIT} =game;
+const {advance,advanceWithPresence,applyGameAction,raritySellCandidates,raritySaleSnapshot,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims,AFK_ENCOUNTER_LIMIT,recruitPools} =game;
 const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,canEquipBackground,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
 
 class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-70';
+const BUILD='nexus-namek-76';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -7032,7 +7661,7 @@ function rankedUnits(collection,mastery=null){
   const units=collection.map(u=>summarize(u,mastery));
   const rarity=(a,b)=>(b.odds??0)-(a.odds??0)||a.name.localeCompare(b.name)||a.serial-b.serial;
   const isRecruitable=u=>u.oddsBasis==='recruitable';
-  const rare=units.filter(u=>u.odds>0).sort((a,b)=>Number(isRecruitable(b))-Number(isRecruitable(a))||rarity(a,b)).slice(0,30);
+  const rare=units.filter(u=>u.odds>0&&!isHiddenCard(u.id)).sort((a,b)=>Number(isRecruitable(b))-Number(isRecruitable(a))||rarity(a,b)).slice(0,30);
   const top=units.sort((a,b)=>b.power-a.power||rarity(a,b)).slice(0,4);
   return [top.reduce((sum,u)=>sum+u.power,0),JSON.stringify(top),JSON.stringify(rare)];
 }
@@ -7167,6 +7796,63 @@ async function authenticate(db,request){
   if(!row)reject(401,'Código de acesso inválido.');
   return row.id;
 }
+const isHiddenCard=id=>CHARACTERS[id]?.tier>=9;
+const secretCards=Object.values(CHARACTERS).filter(c=>isHiddenCard(c.id));
+const hiddenSprites=new Map(secretCards.flatMap(c=>[
+  [game.spriteFor({id:c.id}),{id:c.id,shiny:false}],
+  [game.spriteFor({id:c.id,shiny:true}),{id:c.id,shiny:true}],
+]));
+const hiddenFX={"fx-dio-stand-invocacao": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_invocacao.png"}, "fx-dio-investida": {"id": "dio-over-heaven", "path": "art/singulares/dio_investida.png"}, "fx-dio-stand-muda": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_muda.png"}, "fx-dio-selagem": {"id": "dio-over-heaven", "path": "art/singulares/dio_selagem.png"}, "fx-saitama-onda-eco": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_onda_eco.png"}, "fx-dio-fratura": {"id": "dio-over-heaven", "path": "art/singulares/dio_fratura.png"}, "fx-saitama-area": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_area.png"}, "fx-dio-contra": {"id": "dio-over-heaven", "path": "art/singulares/dio_contra.png"}, "fx-saitama-carga": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_carga.png"}, "fx-saitama-onda": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_onda.png"}, "fx-xeno-fenda": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_fenda.png"}, "fx-xeno-impacto": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_impacto.png"}, "fx-dio-stand-guarda-fim": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_guarda_fim.png"}, "fx-xeno-feixe": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_feixe.png"}, "fx-saitama-onda-banco": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_onda_banco.png"}, "fx-dio-fissura": {"id": "dio-over-heaven", "path": "art/singulares/dio_fissura.png"}, "fx-dio-stand-contrasselo": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_contrasselo.png"}, "fx-xeno-fenda-banco": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_fenda_banco.png"}, "fx-dio-pulso": {"id": "dio-over-heaven", "path": "art/singulares/dio_pulso.png"}, "fx-dio-muda-contato": {"id": "dio-over-heaven", "path": "art/singulares/dio_muda_contato.png"}, "fx-dio-stand-guarda": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_guarda.png"}, "fx-xeno-fragmento": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_fragmento.png"}, "fx-saitama-impacto": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_impacto.png"}, "fx-dio-stand-punho": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_punho.png"}, "fx-dio-stand-recuo": {"id": "dio-over-heaven", "path": "art/singulares/dio_stand_recuo.png"}, "fx-saitama-eco": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_eco.png"}, "fx-xeno-carga": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_carga.png"}, "fx-saitama-intercepta": {"id": "saitama-eco-do-futuro", "path": "art/singulares/saitama_intercepta.png"}, "fx-xeno-rompimento": {"id": "goku-xeno-limite-rompido", "path": "art/singulares/xeno_rompimento.png"}, "fx-dio-carga": {"id": "dio-over-heaven", "path": "art/singulares/dio_carga.png"}, "fx-dio-relogio": {"id": "dio-over-heaven", "path": "art/singulares/dio_relogio.png"}, "fx-dio-tempo": {"id": "dio-over-heaven", "path": "art/singulares/dio_tempo.png"}, "fx-dio-ancora": {"id": "dio-over-heaven", "path": "art/singulares/dio_ancora.png"}, "fx-oh-stand": {"id": "jotaro-over-heaven", "path": "art/mundo15/oh_stand.png"}, "fx-oh-fist": {"id": "jotaro-over-heaven", "path": "art/mundo15/oh_fist.png"}};
+const hiddenNames=new Set(secretCards.map(c=>c.name));
+const discoveredCard=(state,id)=>state.collection.some(u=>u.id===id)
+  ||state.dex?.normal?.includes(id)||state.dex?.shiny?.includes(id);
+const discoveredShiny=(state,id)=>state.collection.some(u=>u.id===id&&u.shiny)||state.dex?.shiny?.includes(id);
+function ownSecretCatalog(state){
+  return secretCards.filter(c=>discoveredCard(state,c.id)).map(c=>({
+    card:c,description:game.SKILL_EFFECTS[c.kind],kit:primeKits[c.kind]??singulars[c.kind],
+    sprite:game.spriteFor({id:c.id}),shiny:discoveredShiny(state,c.id)?game.spriteFor({id:c.id,shiny:true}):null,
+    fx:Object.entries(hiddenFX).filter(([,asset])=>asset.id===c.id).map(([key,asset])=>[key,asset.path]),
+  }));
+}
+export function isPrivateArt(path){
+  const sprite=/^\/art\/([^/]+)\.png$/i.exec(path)?.[1];
+  return hiddenSprites.has(sprite)||/^\/art\/(singulares\/|mundo15\/oh_)/i.test(path);
+}
+async function mediaCampaign(db,request){
+  let id;
+  try{id=await authenticate(db,request);}catch(error){if(error.status===401)return null;throw error;}
+  const row=await db.prepare('SELECT game FROM nexus_players WHERE id=?').bind(id).first();
+  return row?JSON.parse(row.game):null;
+}
+export async function authorizePrivateArt(db,request,sprite){
+  const spec=hiddenSprites.get(sprite)??hiddenFX[sprite];
+  if(!spec)return false;
+  const state=await mediaCampaign(db,request);
+  return Boolean(state&&discoveredCard(state,spec.id)&&(!spec.shiny||discoveredShiny(state,spec.id)));
+}
+function clientBattle(battle){
+  if(!battle)return battle;
+  const hidden=isHiddenCard(battle.recruit?.id)||hiddenSprites.has(battle.enemy?.sprite);
+  if(!hidden)return battle;
+  const opponent=battle.enemy;
+  return {...battle,recruit:null,sealedEncounter:true,
+    enemy:{...opponent,name:'Adversário desconhecido',sprite:'fighter',kind:null,skill:null},
+    result:{...battle.result,events:battle.result.events.map(e=>{
+      if(!e.actor?.startsWith('1:'))return e;
+      const {name,effect,...safe}=e;
+      return safe;
+    })},
+  };
+}
+function clientEntry(e){
+  return hiddenNames.has(e.label)?{...e,label:'Adversário desconhecido'}:e;
+}
+
+export async function canStreamPrime(db,request,kind){
+  if(!isHiddenCard(kind))return false;
+  const state=await mediaCampaign(db,request);
+  return !!state&&discoveredCard(state,kind)&&(CHARACTERS[kind].tier<10||!!state.primeScenes?.[kind]);
+}
 function recoveryBatchSize(state,now,conservative,configured){
   if(conservative||now-state.clock<=30000)return 6;
   const limit=Number(configured);
@@ -7181,6 +7867,10 @@ function recoveryDeadline(state,now,conservative,budgetMs){
   const ms=Number(budgetMs);
   if(conservative||now-state.clock<=30000||!Number.isFinite(ms)||ms<=0)return null;
   return performance.now()+Math.min(ms,1000);
+}
+function secureDraw(){
+  const [high,low]=crypto.getRandomValues(new Uint32Array(2));
+  return ((high>>>5)*67108864+(low>>>6))/9007199254740992;
 }
 async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
@@ -7209,11 +7899,16 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
     const snapshot=raritySaleSnapshot(raritySellCandidates(state,body.action,body.action.upTo));
     if(await hash(snapshot)===body.action.expectedSale)confirmedSale=snapshot;
   }
-  const changed=!partial&&applyGameAction(state,body.action,now,confirmedSale);
+  const expeditionCaptures=[];
+  const expedition=typeof body.action?.type==='string'&&body.action.type.startsWith('expedition');
+  const changed=!partial&&(expedition
+    ?expeditionAction(state,body.action,now,{game,day:dailyCycle(now).day,...duelEngine,
+      applyHealth:applyExpeditionHealth,outcome:expeditionOutcome,captures:expeditionCaptures,pools:recruitPools,random:secureDraw})
+    :applyGameAction(state,body.action,now,confirmedSale));
   if(changed&&body.action.type==='raid'&&state.ballRun?.damage>0)
     state.ballRun.worldBossWeek=weeklyCycle(now).week;
-  if(changed)entries.push(...advance(state,now));
-  const units=entries.map(e=>e.recruit||e.sold).filter(Boolean);
+  if(changed&&!expedition)entries.push(...advance(state,now));
+  const units=[...entries.map(e=>e.recruit||e.sold).filter(Boolean),...expeditionCaptures];
   delete state.issuance;
   const delta=now-(row.last_seen??now);
   const played=!partial&&!state.recoveringOffline&&seen!==null&&body.visible===true&&delta>0&&delta<=30000?delta:0;
@@ -7227,16 +7922,14 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
     delete state.ranksStale;
   }
   const refreshRanks=!partial&&ranksChanged;
-  const rare=rareAlerts?entries.map(e=>e.recruit).filter(u=>u&&CHARACTERS[u.id]?.tier>=8):[];
+  const captures=rareAlerts?units.flatMap(unit=>{
+    const card=CHARACTERS[unit.id];
+    if(!card||!(card.tier>=8||Number.isFinite(unit.odds)&&unit.odds>3_000_000))return [];
+    const {tier,name,kind}=card;
+    return [{uid:unit.uid,tier,name:tier<9?name:null,kind:tier===PRIME_TIER?kind:null,
+      rarity:game.TIERS[tier-1],shiny:unit.shiny,odds:unit.odds}];
+  }):[];
   const save=()=>{
-    let captures=[];
-    if(rare.length){
-      const discovered=db.prepare('SELECT tier FROM nexus_discoveries WHERE tier=9').first();
-      captures=rare.map(unit=>{
-        const {tier,name}=CHARACTERS[unit.id];
-        return {uid:unit.uid,tier,name:tier===9&&!discovered?null:name,shiny:unit.shiny};
-      });
-    }
     allocateSerials(db,units);
     const ranks=refreshRanks?rankedUnits(state.collection,dexMastery(state)):[];
     const rankFields=refreshRanks?'power=?,top_units=?,rare_units=?,':'';
@@ -7259,7 +7952,11 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
       ...(deadline===null?{}:{retryIn:100})};
   }
   delete state.seed;
-  return {state,changed,finished,now,player:publicPlayer(row),entries:entries.slice(-25),
+  const catalog=ownSecretCatalog(state);
+  state.pending=clientBattle(state.pending);
+  state.log=state.log.map(clientEntry);
+  return {state,changed,catalog,finished:finished?{battle:clientBattle(finished.battle),entry:clientEntry(finished.entry)}:null,
+    now,player:publicPlayer(row),entries:entries.slice(-25).map(clientEntry),
     offline:{total:entries.length,wins:entries.filter(e=>e.won).length,gold:entries.reduce((sum,e)=>sum+e.gold,0),recruits:entries.filter(e=>e.recruit).length}};
 }
 async function profile(db,id){
@@ -7269,8 +7966,8 @@ async function profile(db,id){
   const appearance=JSON.parse(row.appearance);
   if(!canEquipBackground(appearance.background,row.code))appearance.background=DEFAULT_PROFILE.background;
   return {...publicPlayer(row),appearance,playMs:row.play_ms,encounters:state.wins+state.losses,towerCleared:state.towerCleared??0,
-    leaderId:state.collection.find(u=>u.uid===state.leader)?.id,team:state.team.map(uid=>summarize(state.collection.find(u=>u.uid===uid))),
-    showcase:JSON.parse(row.rare_units).slice(0,5)};
+    leaderId:state.collection.find(u=>u.uid===state.leader&&!isHiddenCard(u.id))?.id,team:state.team.map(uid=>state.collection.find(u=>u.uid===uid)).filter(u=>u&&!isHiddenCard(u.id)).map(u=>summarize(u)),
+    showcase:JSON.parse(row.rare_units).filter(u=>!isHiddenCard(u.id)).slice(0,5)};
 }
 async function arenaOpponents(db,id){
   // Shortlist by stored inventory strength, then compare only the equipped teams.
@@ -7281,7 +7978,7 @@ async function arenaOpponents(db,id){
     ORDER BY (id=?) DESC, abs(power-(SELECT power FROM nexus_players WHERE id=?)),id LIMIT 25`).bind(id,id,id).all();
   const squads=rows.results.map(row=>{
     const units=JSON.parse(row.equipped);
-    const team=JSON.parse(row.slots).map(uid=>units.find(u=>u.uid===uid)).filter(Boolean);
+    const team=JSON.parse(row.slots).map(uid=>units.find(u=>u.uid===uid)).filter(u=>u&&!isHiddenCard(u.id));
     const leaderId=team.find(u=>u.uid===row.leader)?.id;
     const power=team.reduce((sum,u)=>sum+game.unitPower(u,CHARACTERS[leaderId]),0);
     return {id:row.id,name:row.name,leaderId,power,team:team.map(summarize)};
@@ -7326,7 +8023,14 @@ async function rankedMatch(db,id,{day,attempt}){
   if(day!==dailyCycle().day||!Number.isInteger(attempt)||attempt<1||attempt>5)
     reject(409,'Atualize as tentativas da Arena.');
   const saved=db.prepare('SELECT replay FROM nexus_arena_matches WHERE player=? AND day=? AND attempt=?').bind(id,day,attempt);
-  async function receipt(row){return {run:JSON.parse(row.replay),status:await rankedStatus(db,id,day)};}
+  async function receipt(row){
+    const run=JSON.parse(row.replay);
+    if(run.right.some(unit=>isHiddenCard(unit.id))){
+      const {result,delta,trophies,rivalName}=run;
+      return {run:{ranked:true,privateReplay:true,result,delta,trophies,rivalName},status:await rankedStatus(db,id,day)};
+    }
+    return {run,status:await rankedStatus(db,id,day)};
+  }
   const previous=await saved.first();
   if(previous)return receipt(previous);
   const status=await rankedStatus(db,id,day);
@@ -7354,7 +8058,7 @@ async function rankedMatch(db,id,{day,attempt}){
     reject(409,'Sem adversários disponíveis. Cada jogador pode ser sorteado uma vez por ciclo.');
   }
   const other=rival._team;
-  const run={physics:8,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
+  const run={physics:9,ranked:true,rivalName:rival.name,left:own.fighters,right:other.fighters,limit:120};
   const match=duelEngine.finishDuel(duelEngine.createDuel(run.left,run.right,run.limit));
   run.result=match.result;
   run.launchSeed=match.launchSeed;
@@ -7462,8 +8166,8 @@ async function rankings(db){
       WHERE json_extract(game,'$.raid.day')=? AND score>0 ORDER BY score DESC,id LIMIT 30`).bind(dailyCycle().day),
     scoreBoard(db,'tower',30),scoreBoard(db,'arena',30)
   ]);
-  const data={arena:arena.results.map(r=>({...r,league:arenaLeague(r.score).name})),raid:raid.results,tower:tower.results,power:power.results.map(({id,name,power,top_units})=>({player:{id,name},power,units:JSON.parse(top_units)})),
-    rarity:rarity.results.map(({id,name,unit})=>({...JSON.parse(unit),player:{id,name}}))};
+  const data={arena:arena.results.map(r=>({...r,league:arenaLeague(r.score).name})),raid:raid.results,tower:tower.results,power:power.results.map(({id,name,power,top_units})=>({player:{id,name},power,units:JSON.parse(top_units).filter(u=>!isHiddenCard(u.id))})),
+    rarity:rarity.results.map(({id,name,unit})=>({...JSON.parse(unit),player:{id,name}})).filter(u=>!isHiddenCard(u.id))};
   rankingsCache.set(db,{at:now,data});
   return data;
 }

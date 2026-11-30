@@ -1,3 +1,4 @@
+import {AVULSOS,AV_BASICS,AV_BARRAGES,primeKits} from './build71-kits.js';
 import {TOKYO_KITS,singulars} from './mundo-15-kits.js';
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
 function hasTrait(unit,name){return unit.traits?.includes(name)||unit.trait===name;}
@@ -88,7 +89,8 @@ export class Combate {
   outgoingPower(source,damage,basic=false){
     const heaven=hasTrait(source,'Made in Heaven')?1.25:1;
     const nen=hasTrait(source,'Voto de Nen')?(source.nen?1.7:1.2):1;
-    return damage*heaven*nen*(basic&&source.weakenUntil>this.time?.65:1);
+    const toll=source.primeToll?.until>this.time?1-source.primeToll.ratio:1;
+    return damage*toll*heaven*nen*(basic&&source.weakenUntil>this.time?.65:1);
   }
 
   hit(source, target, attack = {}) {
@@ -139,6 +141,16 @@ export class Combate {
         if (returnTarget) this.hit(vector, returnTarget, { ...attack, damage, reflected: true });
         return true;
       }
+    }
+    if(!area&&!reflected&&!attack.periodic&&damage>0&&victim.batchEvadeUntil>this.time){
+      victim.batchEvadeUntil=0;
+      this.record('esquiva',victim,source);
+      return false;
+    }
+    if(!area&&!reflected&&attack.projectile&&victim.batchBarrierUntil>this.time){
+      victim.batchBarrierUntil=0;
+      this.record('protege',victim,source);
+      return false;
     }
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
@@ -263,7 +275,7 @@ export class Combate {
     }
     // O anúncio do especial entra antes dos efeitos dele no replay. Antes ele era registrado depois,
     // e um personagem que caía no contra-ataque ao próprio especial o "usava" já caído.
-    if(used&&actor.skill)this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
+    if(used&&actor.skill&&!AVULSOS[type]&&!primeKits[type])this.log.splice(mark,0,{time,type:'especial',actor:actor.id,target:target?.id,name:actor.skill,role});
     if(used&&role==='principal'&&hasTrait(actor,'The World')&&!actor.worldUsed){
       actor.worldUsed=true;this.freezeOwner=actor;this.freezeUntil=this.time+2000;
       actor.skillReady=this.time+Math.max(0,actor.skillReady-this.time)*.5;
@@ -277,6 +289,7 @@ export class Combate {
     const deliver = launch ?? ((victim,options)=>this.hit(actor,victim,options));
     const strike = options => deliver(target,options);
     if(TOKYO_KITS[type]||singulars[type])return this.castMundo15(actor,target,type,role);
+    if(AVULSOS[type]||primeKits[type])return this.castBuild71(actor,target,type,role);
     if(AV_KITS[type])return this.castAvulsos(actor,target,AV_KITS[type],role);
     switch (type) {
       case 'singular_dio':
@@ -737,9 +750,85 @@ export class Combate {
         const amount=Math.min(Math.max(0,snapshot.hp-carrier.hp)*snapshot.ratio,carrier.maxHp*snapshot.cap);
         if(amount>0)this.heal(carrier,amount);
       }else if(this.alive(actor)&&(!this.blocked(actor)||event.released)){
-        if(event.mundo15)this.resolveMundo15(event);
+        if(event.build71)this.resolveBuild71(event);
+        else if(event.mundo15)this.resolveMundo15(event);
         else this.resolveAvulsos(event);
       }
+    }
+  }
+
+  castBuild71(actor,target,type,role){
+    const bench=role==='reserva',carrier=bench?this.active(actor.side):actor;
+    if(!carrier||actor.skillReady>this.time)return false;
+    const prime=primeKits[type],kit=prime??AVULSOS[type];
+    const cfg=bench?kit.bench:kit.main;
+    actor.skillReady=this.time+1000*(prime?cfg.cd:kit.cd[+bench]);
+    this.record('especial',actor,target,{role,name:cfg.name});
+    if(prime){
+      if(cfg.shield){
+        carrier.shield=Math.max(carrier.shield,actor.defense*cfg.shield);
+        this.record('protege',actor,carrier,{shield:carrier.shield});
+      }
+      this.queueAvulsos({actor,carrier,target,cfg,prime:true,build71:true},cfg.delay);
+    }else{
+      for(const step of cfg.steps)
+        this.queueAvulsos({actor,carrier,target,cfg:step,build71:true},step.delay??0);
+    }
+    return true;
+  }
+
+  basicBuild71(actor,target){
+    const barrage=AV_BARRAGES[actor.kind];
+    const reach=distance(actor,target);
+    if(barrage&&reach<=barrage.reach&&(actor.batchBarrageAt??0)<=this.time){
+      actor.batchBarrageAt=this.time+barrage.cd*1000;
+      const cfg={...barrage,type:'shot',basic:true,range:barrage.reach};
+      for(let i=0;i<barrage.count;i++)
+        this.queueAvulsos({actor,carrier:actor,target,cfg,build71:true},barrage.delay+i*barrage.gap);
+      return true;
+    }
+    const basic=AV_BASICS[actor.kind];
+    if(!basic||reach>basic.range||(actor.batchBasicAt??0)>this.time)return false;
+    actor.batchBasicAt=this.time+basic.cd*1000;
+    this.queueAvulsos({actor,carrier:actor,target,cfg:{...basic,type:basic.melee?'wire':'shot',basic:true},build71:true},basic.delay);
+    return true;
+  }
+
+  resolveBuild71({actor,carrier,target,cfg,prime}){
+    if(cfg.type==='guard'){
+      if(cfg.shield){
+        carrier.shield=Math.max(carrier.shield,actor.maxHp*cfg.shield*(actor.sustain??1));
+        this.record('protege',actor,carrier,{shield:carrier.shield});
+      }
+      if(cfg.heal){
+        this.reserveHealing=actor!==carrier;
+        try{this.heal(carrier,carrier.maxHp*cfg.heal*(actor.sustain??1));}finally{this.reserveHealing=false;}
+      }
+      if(cfg.evade)carrier.batchEvadeUntil=this.time+cfg.evade*1000;
+      return;
+    }
+    if(cfg.type==='barrier'){
+      carrier.batchBarrierUntil=this.time+cfg.duration*1000;
+      return;
+    }
+    if(!this.present(target))return;
+    const area=prime||['area','wire','beam'].includes(cfg.type);
+    const range=cfg.type==='dash'?cfg.speed*cfg.duration:cfg.range??cfg.radius;
+    if(!cfg.lock&&!(prime&&actor.kind==='prime_zeno')&&distance(carrier,target)>range+4)return;
+    const magic=prime||!!cfg.magic,stat=magic?'magic':'attack';
+    for(const _ of cfg.fan??[0]){
+      if(!this.present(target))break;
+      const prev=target.hp;
+      this.hit(actor,target,{damage:actor[stat]*cfg.ratio,magic,area,skill:!cfg.basic,
+        projectile:cfg.type==='shot',shieldMultiplier:cfg.shieldMultiplier});
+      if(prev<=target.hp||!this.present(target))continue;
+      if(cfg.toll&&(!(target.primeToll?.until>this.time)||target.primeToll.ratio<=cfg.toll)){
+        target.primeToll={ratio:cfg.toll,until:this.time+cfg.duration};
+        this.record('enfraquece',actor,target);
+      }
+      if(cfg.burn)(this.slayerDots??=new Map()).set(target.id+'av_roy_burn',{
+        source:actor,target,damage:actor.magic*.1,magic:true,period:550,left:4,at:this.time+550
+      });
     }
   }
 
@@ -835,7 +924,7 @@ export class Combate {
           this.beginAttack(actor);
           actor.nextBasic = this.time + actor.interval*this.pace(actor);
           actor.actions++;
-          if (!this.use(actor, target, actor.kind) || MAIN_SKILLS.has(actor.kind) && ['piccolo','ward','bulma','heal'].includes(actor.kind)) this.hit(actor, target, { skill: false, damage: actor.magicBasic ? actor.magic : actor.attack, magic: !!actor.magicBasic });
+          if ((!this.use(actor, target, actor.kind) || MAIN_SKILLS.has(actor.kind) && ['piccolo','ward','bulma','heal'].includes(actor.kind)) && !this.basicBuild71(actor,target)) this.hit(actor, target, { skill: false, damage: actor.magicBasic ? actor.magic : actor.attack, magic: !!actor.magicBasic });
         }
         if (this.mode === 'duelo') for (const reserve of this.teams[side]) {
           const ally = this.active(side);
@@ -843,7 +932,7 @@ export class Combate {
           if (!ally || !target || !this.alive(reserve) || reserve === ally || this.blocked(reserve) || reserve.nextAssist > this.time) continue;
           reserve.nextAssist = this.time + 7000;
           if (reserve.healer) this.heal(ally, reserve.healer);
-          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
+          else if(TOKYO_KITS[reserve.kind]||singulars[reserve.kind]||AVULSOS[reserve.kind]||primeKits[reserve.kind])this.use(reserve,target,reserve.kind,'reserva');
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }

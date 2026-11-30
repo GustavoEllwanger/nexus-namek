@@ -170,7 +170,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     me=data.player;
     setToken(access);
     ranking=null;friends=null;
-    onSession(data);
+    await onSession(data);
     render();
     await loadSection();
   }
@@ -448,6 +448,25 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     });else showMessage(messages[authResult]??'Autorização encerrada.');});
   }
   return {
+    secretArt:async(sprite)=>{
+      const access=token;
+      const response=await fetch('/api/private-art/'+encodeURIComponent(sprite),{
+        headers:{Authorization:'Bearer '+access},cache:'no-store',signal:AbortSignal.timeout(8000)
+      });
+      if(!response.ok||access!==token)throw Error('Arte indisponível.');
+      return response.blob();
+    },
+    primeVideo:async(id,signal)=>{
+      const access=token;
+      if(!access)throw Error('Entre na sua conta.');
+      const res=await fetch('/api/prime-video/'+encodeURIComponent(id),{
+        headers:{Authorization:'Bearer '+access},cache:'no-store',signal
+      });
+      if(!res.ok||res.headers.get('content-type')!=='video/mp4')throw Error('Cutscene indisponível.');
+      const video=await res.blob();
+      if(access!==token)throw Error('A conta foi alterada.');
+      return video;
+    },
     active:()=>!!token,
     isBusy:()=>busy,
     syncAvailable:()=>Date.now()>=syncRetryAt,

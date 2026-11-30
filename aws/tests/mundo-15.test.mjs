@@ -1,3 +1,4 @@
+import {authoritative,hydrateTestCatalog} from './private-test-catalog.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -5,6 +6,8 @@ import {createDuel,stepDuel} from '../public/duel.js';
 import * as legacy from '../public/duel-v7.js';
 import {advance,CHARACTERS,fighter,fresh,makeBattle,MAX_LEVEL,spriteFor,WORLDS} from '../public/game.js';
 import {TOKYO_KITS,singulars} from '../public/mundo-15-kits.js';
+
+hydrateTestCatalog();
 
 const kits={...TOKYO_KITS,...singulars};
 const roster=Object.values(CHARACTERS).filter(card=>Object.hasOwn(kits,card.kind));
@@ -16,7 +19,7 @@ test('os nove personagens entram na Arena e executam especiais em campo e no ban
     const kit=kits[card.kind];
     for(const shiny of [true,false]){
       const sprite=spriteFor({id:card.id,shiny});
-      assert.equal(readFileSync(new URL('../public/art/'+sprite+'.png',import.meta.url)).subarray(1,4).toString(),'PNG');
+      assert.equal(readFileSync(new URL((card.tier>=9?'../private/art/':'../public/art/')+sprite+'.png',import.meta.url)).subarray(1,4).toString(),'PNG');
     }
     for(const bench of [false,true]){
       const unit=fighter({uid:card.id,id:card.id,xp:0,shiny:false});
@@ -62,8 +65,7 @@ test('a física nova conserva o resultado e o log da versão 7 com o elenco ante
 });
 
 test('a Arena autoritativa e o replay do navegador resolvem o novo elenco da mesma forma',async()=>{
-  const source=readFileSync(new URL('../public/_worker.js',import.meta.url),'utf8');
-  const server=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {duelEngine,game};').toString('base64'));
+  const server=authoritative;
   assert.deepEqual(server.game.WORLDS,WORLDS);
   assert.equal(server.game.CHARACTERS['aizen-transcendente'].tier,9);
   for(const card of roster){

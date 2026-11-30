@@ -1,5 +1,21 @@
 const RETRY_MS=30000;
 const SEND_EVERY_MS=3000;
+const oddsNumber=new Intl.NumberFormat('pt-BR');
+const mysteriousCaptures={
+  prime_tenchi:[
+    'Uma figura branca surgiu. Por um instante, até o tempo pareceu esperar por ela.',
+    '“Pode descansar. Eu estou aqui.”',
+  ],
+  prime_truth:[
+    'No vazio, só se via um sorriso. Do outro lado, alguém esperava o preço da passagem.',
+    '“Você já sabe o que precisa deixar para trás.”',
+  ],
+  prime_zeno:[
+    'Uma voz pequena ecoou no silêncio. Quando ela se calou, uma estrela já não estava lá.',
+    '“Pronto! Podemos brincar agora?”',
+  ],
+};
+const unknownCapture=['O mundo ficou em silêncio por um instante. Alguém respondeu do outro lado.','“Você me encontrou.”'];
 
 export function readRareAlertConfig(env){
   const address=env.ALCA_DISCORD_RARE_WEBHOOK;
@@ -20,12 +36,20 @@ function text(value){
   return value.replace(/[\\`*_~|<>@\[\]\r\n]/g,' ').trim();
 }
 
+function captureLabel({tier,kind,name,rarity,shiny,odds}){
+  if(tier===10)return (mysteriousCaptures[kind]??unknownCapture).join('\n');
+  if(tier===9)return 'Personagem de raridade ???';
+  const threshold=Number.isFinite(odds)&&odds>3_000_000?' · 1 em '+oddsNumber.format(odds):'';
+  return text(name)+(shiny?' · Shiny':'')+' · '+(rarity??'Transcendente')+threshold;
+}
+
 function payload(role,rows){
   const title=rows.length===1?'Captura rara':'Capturas raras';
   const lines=rows.slice(0,8).map(({label})=>'• '+label);
   if(rows.length>lines.length)lines.push('• +'+(rows.length-lines.length)+' captura(s)');
   return {
-    content:'<@&'+role+'> **'+title+' de '+text(rows[0].player_name)+'**\n'+lines.join('\n'),
+    content:'<@&'+role+'> '+(rows[0].label.includes('\n')
+      ?rows[0].label:'**'+title+' de '+text(rows[0].player_name)+'**\n'+lines.join('\n')),
     allowed_mentions:{parse:[],roles:[role],users:[]}
   };
 }
@@ -44,18 +68,18 @@ export function createRareAlerts(db,config,{send=fetch,now=Date.now,log=console.
   return {
     // Chamado dentro da mesma transação que salva as capturas.
     enqueue({player,playerName,captures,partial}){
-      for(const {uid,tier,name,shiny} of captures){
-        const rarity=tier===8?'Transcendente':name?'Singular':'???';
-        const label=name?text(name)+(shiny?' · Shiny':'')+' · '+rarity:'Personagem de raridade ???';
-        put.bind(player,uid,playerName,label,partial?0:1).run();
-      }
+      for(const capture of captures)
+        put.bind(player,capture.uid,playerName,captureLabel(capture),partial?0:1).run();
       if(!partial)release.bind(player).run();
     },
     async flush(){
       if(stopped||sending||now()<nextSend)return;
-      const first=db.prepare('SELECT player FROM alca_rare_alerts WHERE ready=1 ORDER BY rowid LIMIT 1').first();
+      const first=db.prepare('SELECT * FROM alca_rare_alerts WHERE ready=1 ORDER BY rowid LIMIT 1').first();
       if(!first)return;
-      const rows=db.prepare('SELECT * FROM alca_rare_alerts WHERE ready=1 AND player=? ORDER BY rowid').bind(first.player).all().results;
+      // Only the fixed mysterious messages contain line breaks. Send each one whole and by itself.
+      const rows=first.label.includes('\n')?[first]:
+        db.prepare('SELECT * FROM alca_rare_alerts WHERE ready=1 AND player=? AND instr(label,char(10))=0 ORDER BY rowid')
+          .bind(first.player).all().results;
       sending=true;
       nextSend=now()+SEND_EVERY_MS;
       try{

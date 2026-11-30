@@ -1,8 +1,4 @@
-export const singulars={
- oh_jotaro:{name:'Jotaro Over Heaven',color:'Dourado',role:'Combatente',main:'Veredito do Tempo · Barragem Muda',bench:'Punho de Intervenção',cd:[10,8],description:'O relógio trava o alvo por 1 s se ele estiver no círculo. Star Platinum OH dispara seis punhos de 24% do Ataque com mira independente. Se algum acertar, o tempo libera um golpe final de 60%. Banco · um punho de 115%.'},
- oh_mori:{name:'Jin Mori Nirvana',color:'Turquesa',role:'Combatente',main:'Três Passos do Nirvana',bench:'Extensão do Yeoui',cd:[9,8],description:'Dois avanços com chutes de 48% do Ataque. Em seguida, Yeoui varre um arco de 34 unidades por 140%. Banco · uma estocada de 40 unidades por 125%.'},
- oh_aizen:{name:'Aizen Transcendente',color:'Roxo',role:'Mágico',main:'Prisão do Hōgyoku',bench:'Miragem Residual',cd:[12,9],description:'Seis lâminas cercam a posição do oponente. Quatro pulsos atraem e causam 65%, 75%, 85% e 95% da Magia dentro da prisão. Banco · dois pulsos de 48% e 58%. Básico · fragmento de 45% da Magia.'}
-};
+export const singulars={};
 export const TOKYO_KITS = {
   tg_touka: {
     name:'Touka Kirishima', role:'Mágico', color:'Azul', tier:3,

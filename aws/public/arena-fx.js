@@ -1,3 +1,5 @@
+import {secretEffectURLs} from './private-art.js';
+import {paintBuild71} from './build71-fx.js';
 import {paintMundo15} from './mundo-15-fx.js';
 import {paintAvulsos} from './avulsos-fx.js';
 import {paintOverlord} from './overlord-fx.js';
@@ -57,7 +59,9 @@ function paintSingularEffects(ctx,match,motion){
     const info=singularSheets[art];
     if(!info)return;
     const [url,width,height,frames,ms,pivot,loop]=info;
-    const im=loadArt(singularImages,art,url);
+    const authorized=secretEffectURLs.get(url);
+    if(!authorized)return;
+    const im=loadArt(singularImages,authorized,authorized);
     if(!im)return;
     const age=Math.max(0,match.t-born)*1000;
     const frame=motion?(loop?Math.floor(age/ms)%frames:Math.min(frames-1,Math.floor(age/ms))):0;
@@ -202,6 +206,7 @@ function paintBallAction(m,unit,side,index){
  ctx.setTransform(canvas.width/100,0,0,canvas.height/50,0,0);ctx.clearRect(0,0,100,50);ctx.imageSmoothingEnabled=false;
  if(modern){paintBossEffects(ctx,match,motion,finishAge);paintMuzan(ctx,match,motion,finishAge);paintSlayer(ctx,match,motion,finishAge);paintChainsaw(ctx,match,motion,finishAge);paintFate(ctx,match,motion,finishAge);paintOverlord(ctx,match,motion,finishAge);paintAvulsos(ctx,match,motion,finishAge);paintMundo15(ctx,match,finishAge);}
  paintSingularEffects(ctx,match,motion);
+ paintBuild71(ctx,match,finishAge);
  if(match.result)return drawn;
  if(modern){secondDraw(match);mythDraw(match);divineDraw(match);}
 

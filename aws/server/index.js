@@ -5,7 +5,7 @@ import {isIP} from 'node:net';
 import {dirname,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
-import worker from '../public/_worker.js';
+import worker,{canStreamPrime,isPrivateArt,authorizePrivateArt} from '../public/_worker.js';
 import {createRareAlerts,readRareAlertConfig} from './rare-alerts.js';
 import {openDatabase} from './sqlite.js';
 import {clientKey,createRateLimiter} from './rate-limit.js';
@@ -102,6 +102,35 @@ async function api(req,res,url){
   res.end(method==='HEAD'?undefined:Buffer.from(await response.arrayBuffer()));
 }
 
+async function primeMedia(req,res,url){
+  const kind=/^\/api\/prime-video\/([a-z0-9_-]+)$/.exec(url.pathname)?.[1];
+  res.setHeader('Cache-Control','private, no-store');
+  if(req.method!=='GET'||!kind||!await canStreamPrime(db,new Request(url,{headers:req.headers}),kind)){
+    res.writeHead(404);res.end();return;
+  }
+  const file=resolve(source,'../private/cutscenes',kind+'.mp4');
+  const info=await stat(file).catch(()=>null);
+  if(!info?.isFile()){res.writeHead(404);res.end();return;}
+  const {size}=info;
+  res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':size,
+    'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'});
+  await pipeline(createReadStream(file),res);
+}
+
+async function privateArt(req,res,url){
+  const sprite=/^\/api\/private-art\/([a-z0-9-]+)$/.exec(url.pathname)?.[1];
+  res.setHeader('Cache-Control','private, no-store');
+  if(req.method!=='GET'||!sprite||!await authorizePrivateArt(db,new Request(url,{headers:req.headers}),sprite)){
+    res.writeHead(404);res.end();return;
+  }
+  const file=resolve(source,'../private/art',sprite+'.png');
+  const info=await stat(file).catch(()=>null);
+  if(!info?.isFile()){res.writeHead(404);res.end();return;}
+  res.writeHead(200,{'Content-Type':'image/png','Content-Length':info.size,
+    'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'});
+  await pipeline(createReadStream(file),res);
+}
+
 async function asset(req,res,url){
   if(req.method!=='GET'&&req.method!=='HEAD'){
     res.setHeader('Allow','GET, HEAD');
@@ -117,7 +146,7 @@ async function asset(req,res,url){
     respond(res,404,'Arquivo não encontrado.');return;
   }
   const file=resolve(publicDir,'.'+path);
-  if(!file.startsWith(publicDir+sep)){respond(res,404,'Arquivo não encontrado.');return;}
+  if(!file.startsWith(publicDir+sep)||isPrivateArt('/'+file.slice(publicDir.length+1))){respond(res,404,'Arquivo não encontrado.');return;}
   const info=await stat(file).catch(error=>{
     if(error.code==='ENOENT'||error.code==='ENOTDIR')return null;
     throw error;
@@ -137,7 +166,9 @@ const server=createServer(async(req,res)=>{
     if(!req.url.startsWith('/')||url.origin!==origin.origin){
       respond(res,400,'Endereço inválido.');return;
     }
-    if(url.pathname.startsWith('/api/'))await api(req,res,url);
+    if(url.pathname.startsWith('/api/prime-video/'))await primeMedia(req,res,url);
+    else if(url.pathname.startsWith('/api/private-art/'))await privateArt(req,res,url);
+    else if(url.pathname.startsWith('/api/'))await api(req,res,url);
     else await asset(req,res,url);
   }catch(error){
     if(req.destroyed||res.destroyed)return;
