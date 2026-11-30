@@ -239,6 +239,7 @@ function raidInfo(){
   return raidClock;
 }
 let modeTickKey='',mode='raid', fightContext='arena', floorPage=null;
+let backgroundModes=false,modeAutoBusy=false,modeAutoRevision=-1;
 let expeditionDifficulty='padrao',requestingExpedition=false;
 let autoExpedition=false,expeditionAdvanceAt=0,expeditionReportSeen=null;
 const TOWER_ADVANCE_DELAY=2000;
@@ -252,13 +253,13 @@ function towerVictory(){
 }
 function canStartTower(floor,now){
   return tab==='modos'&&mode==='tower'&&floor===(state.towerCleared??0)+1&&
-    !requestingRun&&duel?.result!==null&&now>=towerAdvanceAt&&
+    !requestingRun&&state.modeAuto?.mode!=='tower'&&duel?.result!==null&&now>=towerAdvanceAt&&
     state.unlocked>=9&&!state.towerQueued&&!state.pending?.towerFloor&&
     state.team.some(uid=>readyAt(state,uid)<=now);
 }
 function updateTowerAdvance(now){
   const floor=(state.towerCleared??0)+1;
-  if(autoTower&&towerVictory()&&!document.hidden&&canStartTower(floor,now)&&
+  if(!backgroundModes&&autoTower&&towerVictory()&&!document.hidden&&canStartTower(floor,now)&&
     state.team.every(uid=>readyAt(state,uid)<=now))void enterChallenge('tower',floor);
 }
 function finishTowerPlayback(){
@@ -623,6 +624,7 @@ const community=createCommunity({spriteURL,onChallenge(profile){
   const restoreForm=$('#account-restore');
   restoreForm.reset();restoreForm.hidden=true;
   autoTower=false;liveTowerSequence=null;towerAdvanceAt=0;
+  backgroundModes=data?.automaticModes===true;modeAutoBusy=false;modeAutoRevision=data?.revision??-1;
   requestingExpedition=false;expeditionDifficulty='padrao';autoExpedition=false;expeditionAdvanceAt=0;
   expeditionReportSeen=null;$('#expedition-report').close();
   arenaLogData=null;arenaLogUntil=0;worldBossData=null;worldBossUntil=0;
@@ -774,10 +776,16 @@ function transaction(action,offline=false,confirmedSale=null){
         sentObservation=observed;
         serverOffset=data.now-Date.now();
         state=data.state;
+        backgroundModes=data.automaticModes===true;
+        if(data.revision<modeAutoRevision){
+          if(previous.modeAuto)state.modeAuto=previous.modeAuto;
+          else delete state.modeAuto;
+        }else modeAutoRevision=data.revision??modeAutoRevision;
         ok=action?Boolean(data.changed):true;
         if(firstConnection){arenaRecovery=loadArenaRecovery();finishedBattle=null;stageKey='';}
         if(data.finished&&!locallySettledEnds.has(data.finished.battle.end))finishedBattle=data.finished;
-        if((firstConnection||data.changed||previous.expedition?.sequence!==state.expedition?.sequence||data.entries.length||previous.gold!==state.gold||previous.traitItems!==state.traitItems||previous.arenaTrophies!==state.arenaTrophies)&&!drag)renderPanel();
+        if((firstConnection||data.changed||previous.expedition?.sequence!==state.expedition?.sequence||previous.modeAuto?.mode!==state.modeAuto?.mode||
+          previous.automaticTowerReplay?.sequence!==state.automaticTowerReplay?.sequence||data.entries.length||previous.gold!==state.gold||previous.traitItems!==state.traitItems||previous.arenaTrophies!==state.arenaTrophies)&&!drag)renderPanel();
         if(firstConnection&&tab==='comunidade')community.mount();
         if(profileUid)renderProfile();
         if(!state.awayReports?.length&&data.offline.total>25){
@@ -1305,7 +1313,7 @@ function expeditionPlaying(){
 }
 function advanceExpeditionAutomatically(now){
   const run=state.expedition?.run;
-  if(!autoExpedition||tab!=='modos'||mode!=='expedition'||document.hidden||!document.hasFocus()||
+  if(backgroundModes||!autoExpedition||tab!=='modos'||mode!=='expedition'||document.hidden||!document.hasFocus()||
     requestingExpedition||expeditionPlaying()||!community.ready()||primeLoading||document.querySelector('dialog[open]')){
     expeditionAdvanceAt=0;
     return;
@@ -1317,6 +1325,48 @@ function advanceExpeditionAutomatically(now){
   }
   if(!expeditionAdvanceAt)expeditionAdvanceAt=now+2500;
   if(now>=expeditionAdvanceAt)void expeditionCommand('expeditionFight');
+}
+function modeAutoEnabled(kind){
+  return backgroundModes?state.modeAuto?.mode===kind:kind==='tower'?autoTower:autoExpedition;
+}
+async function setBackgroundMode(kind,enabled){
+  if(modeAutoBusy)return false;
+  const generation=community.generation();
+  modeAutoBusy=true;
+  renderPanel();
+  try{
+    const skip=kind==='tower'?preferences.towerResultOnly:preferences.expeditionResultOnly;
+    const {modeAuto,revision}=await community.setModeAuto({mode:kind,enabled,skip});
+    if(generation!==community.generation())return false;
+    if(revision>=modeAutoRevision){
+      modeAutoRevision=revision;
+      if(modeAuto)state.modeAuto=modeAuto;
+      else delete state.modeAuto;
+    }
+    return true;
+  }catch(error){
+    if(generation===community.generation())note(error.message);
+    return false;
+  }finally{
+    if(generation===community.generation()){modeAutoBusy=false;renderPanel();}
+  }
+}
+async function replayChallenge(run,kind){
+  if(backgroundModes&&modeAutoEnabled(kind)&&!await setBackgroundMode(kind,false))return;
+  watchRun(run);
+}
+function latestTowerRun(){
+  const current=state.ballRun;
+  const last=current&&!current.raid&&!current.weekly?current:null;
+  const automatic=state.automaticTowerReplay;
+  return automatic&&automatic.sequence>(last?.sequence??-1)?automatic:last;
+}
+function loadAutomaticTowerReplay(run){
+  if(!run?.automatic||(viewingRun?.sequence??-1)>=run.sequence)return;
+  liveTowerSequence=run.sequence;
+  if(preferences.towerResultOnly){showSavedChallengeResult(run);return;}
+  try{loadRunReplay(run);}
+  catch(error){recoverTowerPlayback(error);}
 }
 async function expeditionCommand(type,index){
   if(requestingExpedition||duel?.result===null||!community.ready())return;
@@ -1368,11 +1418,12 @@ function showExpeditionReport(run,manual=false){
 }
 function renderExpedition(){
   const progress=state.expedition,run=progress?.run;
-  if(run?.replay&&run.replay.sequence!==viewingRun?.sequence&&!expeditionPlaying())loadExpeditionResult(run.replay);
+  if(run?.replay&&run.replay.sequence!==viewingRun?.sequence&&(run.replay.automatic||!expeditionPlaying()))loadExpeditionResult(run.replay);
   else if(!run?.replay&&viewingRun?.expedition){duel=null;viewingRun=null;}
   const active=run?.status==='camp'||run?.status==='ready';
   const playing=duel?.result===null;
   const blocked=playing||requestingExpedition||!community.ready();
+  const automatic=modeAutoEnabled('expedition');
   const attempts=progress?.day===raidInfo().day?progress.attempts:{};
   const ready=state.team.length&&state.team.every(uid=>readyAt(state,uid)<=gameNow());
   const locked=(state.unlocked??0)<EXPEDITION_UNLOCK;
@@ -1395,17 +1446,17 @@ function renderExpedition(){
     :run?.status==='lost'?'<p role="status">Tentativa encerrada no encontro '+run.floor+'.</p>':'';
   const status=run?.status==='complete'?'<p role="status">Expedição concluída · '+EXPEDITION_FLOORS+'/'+EXPEDITION_FLOORS+' encontros.</p>':
     run?.status==='left'?'<p role="status">Tentativa abandonada.</p>':'';
-  const controls=active?'<button class="primary" data-expedition-command="expeditionFight" '+(blocked?'disabled':'')+'>Lutar no encontro '+floor+'</button> '+
+  const controls=active?'<button class="primary" data-expedition-command="expeditionFight" '+(blocked||backgroundModes&&automatic?'disabled':'')+'>Lutar no encontro '+floor+'</button> '+
     '<button class="ghost" data-expedition-command="expeditionLeave" '+(blocked?'disabled':'')+'>Abandonar tentativa</button>':
     '<button class="primary" data-expedition-command="expeditionStart" '+(blocked||locked||!ready||remaining<=0?'disabled':'')+'>Iniciar tentativa</button>';
-  const autoControl=active?'<button id="expedition-auto" class="ghost" aria-pressed="'+autoExpedition+'">'+
-    (autoExpedition?'Pausar entre encontros':'Ativar avanço automático')+'</button>':'';
+  const autoControl=active?'<button id="expedition-auto" class="ghost" aria-pressed="'+automatic+'" '+(modeAutoBusy?'disabled':'')+'>'+
+    (automatic?'Pausar entre encontros':'Ativar avanço automático')+'</button>':'';
   const resultOnlyControl='<label><input type="checkbox" data-pref="expeditionResultOnly" '+
     (preferences.expeditionResultOnly?'checked':'')+'> Pular automaticamente para o resultado</label>';
   const report=run&&['lost','complete'].includes(run.status)&&!playing?
     '<button type="button" id="expedition-report-open" class="ghost">Ver resumo da tentativa</button>':'';
   const replay=run?.replay&&!playing?'<button id="expedition-replay" class="ghost" '+(blocked?'disabled':'')+'>Rever último encontro</button>':'';
-  const campHint=camp&&!playing?'<p class="caption">'+(autoExpedition&&preferences.expeditionResultOnly
+  const campHint=camp&&!playing?'<p class="caption">'+(automatic&&(backgroundModes||preferences.expeditionResultOnly)
     ?'Acampamento · a próxima luta começa automaticamente. Pause o avanço para curar ou reviver.'
     :'Acampamento · escolha um aliado para curar '+percent.format(CAMP_HEAL)+' dos PV máximos ou reviver com '+percent.format(CAMP_REVIVE)+' dos PV. Inicie a próxima luta quando estiver pronto.')+'</p>':'';
   const info=$('#mode-info');
@@ -1415,6 +1466,7 @@ function renderExpedition(){
     '<label>Dificuldade <select id="expedition-difficulty" '+(active||requestingExpedition?'disabled':'')+'>'+variants+'</select></label>'+
     (playing||requestingExpedition?'':status+result+campHint+party)+
     '<div class="expedition-controls">'+controls+' '+autoControl+' '+resultOnlyControl+' '+replay+' '+report+'</div>'+
+    (backgroundModes&&automatic?'<p class="caption">Avanço ativo no servidor, inclusive fora da aba.</p>':'')+
     '<p>'+(active?'Sorte do encontro '+floor:'Sorte inicial da dificuldade')+' · <strong>'+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(luckMultiplier(floor,difficulty))+'×</strong></p></article>';
   if(info.lastContent!==html){info.innerHTML=html;info.lastContent=html;}
   const fight=$('#mode-fight');
@@ -1436,6 +1488,7 @@ function renderModes(panel){
   }
   for(const button of panel.querySelectorAll('[data-game-mode]'))button.setAttribute('aria-pressed',button.dataset.gameMode===mode);
   if(mode==='expedition'){renderExpedition();return;}
+  if(mode==='tower')loadAutomaticTowerReplay(latestTowerRun());
   const now=gameNow();
   const daily=raidInfo(),wt=weeklyTowerToday(now),next=(state.towerCleared??0)+1;
   const used=state.raid?.day===daily.day?state.raid.attempts:0;
@@ -1444,8 +1497,10 @@ function renderModes(panel){
   const ready=state.team.some(uid=>readyAt(state,uid)<=now);
   const playing=duel?.result===null,locked=(state.unlocked??0)<9,weeklyLocked=(state.unlocked??0)<5;
   const dayRaid=mode==='raid',isWeekly=mode==='weeklyTower';
-  const canReplay=state.ballRun&&(dayRaid?state.ballRun.raid:isWeekly?state.ballRun.weekly:(!state.ballRun.raid&&!state.ballRun.weekly))&&!playing&&!requestingRun;
-  const autoControl=`<button type="button" class="ghost auto-tower" data-auto-tower aria-pressed="${autoTower}" ${locked?'disabled':''}>Avanço automático · ${autoTower?'ligado':'desligado'}</button>`;
+  const replay=dayRaid?(state.ballRun?.raid&&state.ballRun):isWeekly?(state.ballRun?.weekly&&state.ballRun):latestTowerRun();
+  const canReplay=replay&&!playing&&!requestingRun;
+  const automatic=modeAutoEnabled('tower');
+  const autoControl=`<button type="button" class="ghost auto-tower" data-auto-tower aria-pressed="${automatic}" ${locked||modeAutoBusy?'disabled':''}>Avanço automático · ${automatic?'ligado':'desligado'}</button>`;
   const towerControls=autoControl+
     ` <label><input type="checkbox" data-tower-result-only ${preferences.towerResultOnly?'checked':''}> Pular automaticamente para o resultado</label>`;
   const towerReady=canStartTower(next,now);
@@ -1506,7 +1561,7 @@ function renderModes(panel){
     }).join('');
     content=`<article class="card"><h2>Torre infinita</h2><p class="caption">1 token por andar (2 a cada 5 andares; 3 tokens + Essência de Despertar a cada 10 andares com Chefes Transcendentes).</p>
       <p><span class="affix-pill">Afixo do andar ${next}: <b>${curAffix.name}</b> — ${curAffix.desc}</span></p>
-      <div class="tower-followup"><button type="button" class="primary" data-tower-floor="${next}" ${towerReady?'':'disabled'}>${locked?'Libera no mundo 10':'Desafiar andar '+next}</button> ${towerControls}</div><ol class="floor-list">${rows}</ol><nav class="floor-nav" aria-label="Percorrer andares"><button class="ghost" data-floor-page="${Math.max(1,start-6)}" ${start===1?'disabled':''}>Anteriores</button><button class="ghost" data-floor-page="current">Andar atual</button><button class="ghost" data-floor-page="${start+6}">Próximos</button></nav></article>`;
+      <div class="tower-followup"><button type="button" class="primary" data-tower-floor="${next}" ${towerReady?'':'disabled'}>${locked?'Libera no mundo 10':'Desafiar andar '+next}</button> ${towerControls}</div>${backgroundModes&&automatic?'<p class="caption">Avanço ativo no servidor, inclusive fora da aba.</p>':''}<ol class="floor-list">${rows}</ol><nav class="floor-nav" aria-label="Percorrer andares"><button class="ghost" data-floor-page="${Math.max(1,start-6)}" ${start===1?'disabled':''}>Anteriores</button><button class="ghost" data-floor-page="current">Andar atual</button><button class="ghost" data-floor-page="${start+6}">Próximos</button></nav></article>`;
   }
   if(canReplay)content+='<button id="ball-replay" class="ghost">Rever último desafio</button>';
   const info=$('#mode-info');
@@ -2014,19 +2069,27 @@ document.addEventListener('click',e=>{
       if(ok&&formationSlots(state)[slot]===uid&&tab==='colecao'){pickSlot=null;tab='formacao';history.replaceState(null,'','#formacao');renderPanel();}
     });
   }
-  if(b.id==='expedition-auto'){autoExpedition=!autoExpedition;expeditionAdvanceAt=0;renderPanel();return;}
+  if(b.id==='expedition-auto'){
+    if(backgroundModes)void setBackgroundMode('expedition',!modeAutoEnabled('expedition'));
+    else {autoExpedition=!autoExpedition;expeditionAdvanceAt=0;renderPanel();}
+    return;
+  }
   if(b.dataset.expeditionCommand){void expeditionCommand(b.dataset.expeditionCommand);return;}
   if(b.dataset.expeditionRest!==undefined){void expeditionCommand('expeditionRest',Number(b.dataset.expeditionRest));return;}
   if(b.id==='expedition-report-open'){showExpeditionReport(state.expedition?.run,true);return;}
-  if(b.id==='expedition-replay'&&state.expedition?.run?.replay&&duel?.result!==null){watchRun(state.expedition.run.replay);return;}
+  if(b.id==='expedition-replay'&&state.expedition?.run?.replay&&duel?.result!==null){void replayChallenge(state.expedition.run.replay,'expedition');return;}
   if(b.dataset.towerFloor!==undefined){void enterChallenge('tower',Number(b.dataset.towerFloor));return;}
   if(b.dataset.action==='weeklyTower')void enterChallenge('weeklyTower');
   if(b.id==='raid-start')void enterChallenge('raid');
-  if(b.id==='ball-replay'&&state.ballRun&&duel?.result!==null&&!requestingRun){
-    watchRun(state.ballRun);return;
+  if(b.id==='ball-replay'&&duel?.result!==null&&!requestingRun){
+    const run=mode==='tower'?latestTowerRun():state.ballRun;
+    if(run)void replayChallenge(run,mode);
+    return;
   }
   if(b.hasAttribute('data-auto-tower')){
-    autoTower=!autoTower;renderPanel();return;
+    if(backgroundModes)void setBackgroundMode('tower',!modeAutoEnabled('tower'));
+    else {autoTower=!autoTower;renderPanel();}
+    return;
   }
   if(b.id==='duel-skip'&&duel?.result===null){
     if(viewingRun?.expedition){previewExpeditionArena();renderPanel();return;}
@@ -2121,6 +2184,7 @@ document.addEventListener('change',e=>{const target=e.target;
   if(target.hasAttribute('data-tower-result-only')){
     preferences.towerResultOnly=target.checked;
     saveDisplayPreferences();
+    if(backgroundModes&&modeAutoEnabled('tower'))void setBackgroundMode('tower',true);
     if(target.checked&&currentTowerRun()&&duel?.result===null){
       showSavedChallengeResult();finishTowerPlayback();
     }
@@ -2130,6 +2194,8 @@ document.addEventListener('change',e=>{const target=e.target;
     preferences[target.dataset.pref]=target.checked;
     document.documentElement.dataset.motion=preferences.motion?'on':'off';
     saveDisplayPreferences();
+    if(target.dataset.pref==='expeditionResultOnly'&&backgroundModes&&modeAutoEnabled('expedition'))
+      void setBackgroundMode('expedition',true);
     if(target.dataset.pref==='expeditionResultOnly'&&expeditionPlaying()){
       if(target.checked)previewExpeditionArena();
       else {delete duel.expeditionOpening;frameTime=0;carry=0;}
@@ -2306,8 +2372,9 @@ setInterval(()=>{
   const sinceOnlineSync=performance.now()-lastOnlineSyncAt;
   const recoveryDelayedStart=!state.pending&&encounterDue&&teamReadyAt>state.nextAt;
   const minOnlineGap=recoveryDelayedStart?ONLINE_RECOVERY_SYNC_MIN_MS:ONLINE_SYNC_MIN_MS;
+  const modeUpdateDue=tab==='modos'&&state.modeAuto?.mode===mode&&now>=state.modeAuto.due;
   const syncDue=community.ready()
-    ? sinceOnlineSync>=minOnlineGap&&(encounterDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
+    ? sinceOnlineSync>=minOnlineGap&&(encounterDue||modeUpdateDue||sinceOnlineSync>=ONLINE_HEARTBEAT_MS)
     : encounterDue||Date.now()-saveTick>12000;
   if(!busy&&community.syncAvailable()&&syncDue){
     saveTick=Date.now();void transaction(null,now-state.clock>45000).then(()=>{

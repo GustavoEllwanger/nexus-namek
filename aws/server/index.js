@@ -5,7 +5,7 @@ import {isIP} from 'node:net';
 import {dirname,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
-import worker,{canStreamPrime,isPrivateArt,authorizePrivateArt} from '../public/_worker.js';
+import worker,{canStreamPrime,isPrivateArt,authorizePrivateArt,runModeAutomations} from '../public/_worker.js';
 import {createRareAlerts,readRareAlertConfig} from './rare-alerts.js';
 import {openDatabase} from './sqlite.js';
 import {clientKey,createRateLimiter} from './rate-limit.js';
@@ -27,7 +27,7 @@ else if(process.env.ALCA_DISCORD_RARE_WEBHOOK||process.env.ALCA_DISCORD_RARE_ROL
   console.error('Alca RNG · avisos de capturas do Discord desativados: confira a configuração do webhook e do cargo.');
 else console.info('Alca RNG · avisos de capturas do Discord desativados: webhook e cargo ausentes.');
 const rareAlerts=rareConfig?createRareAlerts(db,rareConfig):null;
-const env={NEXUS_DB:db,rareAlerts,
+const env={NEXUS_DB:db,rareAlerts,AUTOMATIC_MODES:true,
   RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,
   // Milissegundos de simulação por requisição na recuperação offline (padrão 50).
   RECOVERY_BUDGET_MS:process.env.ALCA_RECOVERY_MS||'50',
@@ -183,7 +183,12 @@ server.listen(port,host,()=>console.log('Alca RNG disponível em '+origin.origin
 const rareTimer=rareAlerts&&setInterval(()=>{
   rareAlerts.flush().catch(()=>console.error('Alca RNG · não foi possível ler a fila de capturas.'));
 },3000).unref();
+const automationTimer=setInterval(()=>{
+  try{runModeAutomations(db,rareAlerts);}
+  catch(error){console.error('Alca RNG · não foi possível executar o avanço automático:',error.code??error.name);}
+},500).unref();
 function stop(){
+  clearInterval(automationTimer);
   if(rareTimer)clearInterval(rareTimer);
   rareAlerts?.stop();
   server.close(()=>{db.close();});

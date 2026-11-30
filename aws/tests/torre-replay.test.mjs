@@ -7,7 +7,7 @@ import {authoritative,hydrateTestCatalog} from './private-test-catalog.mjs';
 
 const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 const tower=app.slice(app.indexOf('const TOWER_ADVANCE_DELAY='),app.indexOf('function startDuel('));
-const expedition=app.slice(app.indexOf('function expeditionPlaying('),app.indexOf('async function expeditionCommand('));
+const expedition=app.slice(app.indexOf('function expeditionPlaying('),app.indexOf('function modeAutoEnabled('));
 const animation=app.slice(app.indexOf('function duelFrame('),app.indexOf('function finishExpeditionWithSavedResult('));
 
 function browserFixture(){
@@ -15,7 +15,7 @@ function browserFixture(){
   const state={created:1,unlocked:14,team:['unit'],ballSequence:110,towerCleared:110,ballRun:run};
   const requests=[],settings={now:1000,breakReplay:false,localResult:null,started:0,steps:0,images:[]};
   const context=vm.createContext({
-    mode:'tower',tab:'modos',fightContext:'tower',viewingRun:null,duel:null,rival:null,
+    backgroundModes:false,mode:'tower',tab:'modos',fightContext:'tower',viewingRun:null,duel:null,rival:null,
     frameTime:0,carry:0,requestingRun:false,floorPage:null,state,run,
     autoExpedition:false,expeditionAdvanceAt:0,requestingExpedition:false,primeLoading:false,
     preferences:{towerResultOnly:false,expeditionResultOnly:false},

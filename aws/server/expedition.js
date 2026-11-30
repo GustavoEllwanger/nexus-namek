@@ -208,7 +208,7 @@ export function expeditionAction(state,action,now,context){
       run.floor=floor;
       run.status=result==='Vitória'?(floor===FLOORS?'complete':'camp'):'lost';
       const replay={expedition:true,physics:9,sequence:stored.sequence+1,floor,name,world,left,right,limit:LIMIT,
-        launchSeed:match.launchSeed,result};
+        launchSeed:match.launchSeed,result,seconds:match.t};
       if(result==='Vitória'){
         const reward=expeditionRecruit(floor,run.difficulty,context.pools,random,game.TRAITS);
         const unit={...reward,uid:'expedition-'+replay.sequence,xp:game.xpTo(Math.min(game.levelCap(state),run.level))};

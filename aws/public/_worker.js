@@ -6931,7 +6931,7 @@ function ballChallenge(state,action,now){
     }
   }
   state.ballSequence=(state.ballSequence??0)+1;
-  state.ballRun={physics:9,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result};
+  state.ballRun={physics:9,launchSeed:match.launchSeed,sequence:state.ballSequence,left,right,limit,raid,weekly,floor,damage,items,reward:rewardGold,bonusItems,milestones:newMilestones,affix:affix?.name??null,result:match.result,seconds:match.t};
   return true;
 }
 function challenge(state,now){
@@ -7548,7 +7548,7 @@ class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-86';
+const BUILD='nexus-namek-87';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -7631,7 +7631,8 @@ const schemas=[
   END`
 ];
 const initialized=new WeakSet();
-const SCHEMA_VERSION=6;
+const SCHEMA_VERSION=7;
+const modeAutoIndex="CREATE INDEX IF NOT EXISTS nexus_mode_auto_due ON nexus_players(json_extract(game,'$.modeAuto.due')) WHERE json_extract(game,'$.modeAuto.due') IS NOT NULL";
 // Só presentes de contas com uso real rendem fichas de trait. Antes, contas descartáveis (só um
 // nome, em janelas anônimas) davam 3 fichas por dia à conta principal. O critério usa o tempo de
 // jogo ativo (play_ms só cresce com a aba visível, não com a recuperação offline) e a idade da conta,
@@ -7666,7 +7667,7 @@ async function initialize(db){
   if(!schema||schema.version<SCHEMA_VERSION){
     const previous=(schema?.version??0)<3?[...schemas,...serialSchema('nexus_players',true)]:[];
     const giftColumns=(await db.prepare("SELECT name FROM pragma_table_info('nexus_gifts')").all()).results??[];
-    const migration=[...previous,...discoverySchema,...giftTokenSchema(giftColumns.some(column=>column.name==='token')),
+    const migration=[...previous,...discoverySchema,...giftTokenSchema(giftColumns.some(column=>column.name==='token')),modeAutoIndex,
       'DROP TRIGGER IF EXISTS nexus_issue_0',
       'DROP TRIGGER IF EXISTS nexus_issue_1',
       'CREATE TABLE IF NOT EXISTS nexus_schema_version(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)',
@@ -7900,7 +7901,93 @@ function secureDraw(){
   const [high,low]=crypto.getRandomValues(new Uint32Array(2));
   return ((high>>>5)*67108864+(low>>>6))/9007199254740992;
 }
-async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
+function applyExpeditionAction(state,action,now,captures){
+  return expeditionAction(state,action,now,{game,day:dailyCycle(now).day,...duelEngine,
+    applyHealth:applyExpeditionHealth,outcome:expeditionOutcome,captures,pools:recruitPools,random:secureDraw});
+}
+function rareCaptureRecords(units){
+  return units.flatMap(unit=>{
+    const card=CHARACTERS[unit.id];
+    if(!card||!(card.tier>=8||Number.isFinite(unit.odds)&&unit.odds>3_000_000))return [];
+    const {tier,name,kind}=card;
+    return [{uid:unit.uid,tier,name:tier<9?name:null,kind:tier===PRIME_TIER?kind:null,
+      rarity:game.TIERS[tier-1],shiny:unit.shiny,odds:unit.odds}];
+  });
+}
+const expeditionInProgress=state=>['ready','camp'].includes(state.expedition?.run?.status);
+const automaticModeDelay=mode=>mode==='tower'?2000:2500;
+function setModeAuto(db,id,{mode,enabled,skip}){
+  if(!['tower','expedition'].includes(mode)||typeof enabled!=='boolean')reject(400,'Escolha um modo de avanço automático válido.');
+  return db.transaction(()=>{
+    const row=db.prepare('SELECT game,revision FROM nexus_players WHERE id=?').bind(id).first();
+    const state=JSON.parse(row.game);
+    if(!enabled&&state.modeAuto?.mode!==mode)return {modeAuto:state.modeAuto??null,revision:row.revision};
+    if(enabled&&((state.unlocked??0)<9||(mode==='expedition'?!expeditionInProgress(state):!state.team.length)))
+      reject(409,'Prepare a formação ou inicie a tentativa antes de ligar o avanço automático.');
+    if(enabled){
+      const current=state.modeAuto;
+      if(current?.mode===mode&&current.skip===(skip===true))return {modeAuto:current,revision:row.revision};
+      state.modeAuto={mode,skip:skip===true,due:Date.now()+automaticModeDelay(mode)};
+    }else delete state.modeAuto;
+    db.prepare('UPDATE nexus_players SET game=?,revision=revision+1 WHERE id=?')
+      .bind(JSON.stringify(state),id).run();
+    return {modeAuto:state.modeAuto??null,revision:row.revision+1};
+  });
+}
+function automaticModeStep(state,now,captures){
+  const job=state.modeAuto;
+  let replay;
+  if(job.mode==='expedition'&&expeditionInProgress(state)){
+    const {run,sequence}=state.expedition;
+    const floor=run.floor+(run.status==='camp'?1:0);
+    if(run.health.some(hp=>hp>0)&&applyExpeditionAction(state,{type:'expeditionFight',sequence,floor},now,captures))
+      replay=run.replay;
+  }else if(job.mode==='tower'&&state.team.length&&(state.unlocked??0)>=9){
+    const ready=Math.max(...state.team.map(uid=>game.readyAt(state,uid)));
+    if(ready>now){job.due=ready;return false;}
+    if(state.towerQueued||state.pending?.towerFloor){delete state.modeAuto;return false;}
+    if(applyGameAction(state,{type:'tower',sequence:state.ballSequence??0,floor:(state.towerCleared??0)+1},now))
+      state.automaticTowerReplay=replay=state.ballRun;
+  }
+  if(replay)replay.automatic=true;
+  if(replay?.result!=='Vitória'||job.mode==='expedition'&&!expeditionInProgress(state))delete state.modeAuto;
+  else job.due=now+automaticModeDelay(job.mode)+(job.skip?0:Math.ceil((replay.seconds??0)*1000));
+  return Boolean(replay);
+}
+export function runModeAutomations(db,rareAlerts,now=Date.now()){
+  const end=performance.now()+60;
+  const jobs=db.prepare(`SELECT id,name,game,revision FROM nexus_players
+    WHERE json_extract(game,'$.modeAuto.due')<=? ORDER BY json_extract(game,'$.modeAuto.due'),id LIMIT 6`).bind(now).all().results;
+  let processed=0;
+  for(const row of jobs){
+    if(processed&&performance.now()>=end)break;
+    processed++;
+    try{
+      const state=JSON.parse(row.game),units=[];
+      const fought=automaticModeStep(state,now,units);
+      const refreshRanks=units.length&&!state.recoveringOffline;
+      if(units.length&&!refreshRanks)state.ranksStale=true;
+      db.transaction(()=>{
+        allocateSerials(db,units);
+        const rankFields=refreshRanks?'power=?,top_units=?,rare_units=?,':'';
+        const ranks=refreshRanks?rankedUnits(state.collection,dexMastery(state)):[];
+        const saved=db.prepare(`UPDATE nexus_players SET game=?,${rankFields}revision=revision+1 WHERE id=? AND revision=?`)
+          .bind(JSON.stringify(state),...ranks,row.id,row.revision).run();
+        if(!saved.meta.changes)reject(409,'A campanha está sendo atualizada.','SYNC_CONTENTION');
+        const captures=rareAlerts?rareCaptureRecords(units):[];
+        if(captures.length)rareAlerts.enqueue({player:row.id,playerName:row.name,captures,partial:false,releaseDeferred:false});
+      });
+      if(fought)invalidateRankings(db);
+    }catch(error){
+      // A single failed account must not block the other due battles.
+      db.prepare("UPDATE nexus_players SET game=json_set(game,'$.modeAuto.due',?),revision=revision+1 WHERE id=? AND revision=?")
+        .bind(now+30000,row.id,row.revision).run();
+      console.error('Alca RNG · próxima tentativa de avanço automático em 30 s:',error.code??error.name);
+    }
+  }
+  return processed;
+}
+async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts,automaticModes){
   const row=await db.prepare('SELECT id,name,code,game,revision,last_seen FROM nexus_players WHERE id=?').bind(id).first();
   const state=JSON.parse(row.game),now=Date.now(),previous=state.pending;
   const wasRecovering=state.recoveringOffline===true;
@@ -7929,10 +8016,16 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
   }
   const expeditionCaptures=[];
   const expedition=typeof body.action?.type==='string'&&body.action.type.startsWith('expedition');
-  const changed=!partial&&(expedition
-    ?expeditionAction(state,body.action,now,{game,day:dailyCycle(now).day,...duelEngine,
-      applyHealth:applyExpeditionHealth,outcome:expeditionOutcome,captures:expeditionCaptures,pools:recruitPools,random:secureDraw})
+  const automaticFight=automaticModes===true&&(
+    state.modeAuto?.mode==='tower'&&body.action?.type==='tower'||
+    state.modeAuto?.mode==='expedition'&&body.action?.type==='expeditionFight');
+  const changed=!partial&&!automaticFight&&(expedition
+    ?applyExpeditionAction(state,body.action,now,expeditionCaptures)
     :applyGameAction(state,body.action,now,confirmedSale));
+  if(changed&&state.modeAuto?.mode==='expedition'){
+    if(!expeditionInProgress(state))delete state.modeAuto;
+    else if(body.action.type==='expeditionRest')state.modeAuto.due=now+automaticModeDelay('expedition');
+  }
   if(changed&&body.action.type==='raid'&&state.ballRun?.damage>0)
     state.ballRun.worldBossWeek=weeklyCycle(now).week;
   if(changed&&!expedition)entries.push(...advance(state,now));
@@ -7950,13 +8043,7 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
     delete state.ranksStale;
   }
   const refreshRanks=!partial&&ranksChanged;
-  const captures=rareAlerts?units.flatMap(unit=>{
-    const card=CHARACTERS[unit.id];
-    if(!card||!(card.tier>=8||Number.isFinite(unit.odds)&&unit.odds>3_000_000))return [];
-    const {tier,name,kind}=card;
-    return [{uid:unit.uid,tier,name:tier<9?name:null,kind:tier===PRIME_TIER?kind:null,
-      rarity:game.TIERS[tier-1],shiny:unit.shiny,odds:unit.odds}];
-  }):[];
+  const captures=rareAlerts?rareCaptureRecords(units):[];
   const save=()=>{
     allocateSerials(db,units);
     const ranks=refreshRanks?rankedUnits(state.collection,dexMastery(state)):[];
@@ -7984,7 +8071,7 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
   if(state.expedition?.run)state.expedition.run.recruits??=expeditionRecruits(state.expedition.run,state.collection);
   state.pending=clientBattle(state.pending);
   state.log=state.log.map(clientEntry);
-  return {state,changed,catalog,finished:finished?{battle:clientBattle(finished.battle),entry:clientEntry(finished.entry)}:null,
+  return {state,changed,catalog,revision:row.revision+1,automaticModes:automaticModes===true,finished:finished?{battle:clientBattle(finished.battle),entry:clientEntry(finished.entry)}:null,
     now,player:publicPlayer(row),entries:entries.slice(-25).map(clientEntry),
     offline:{total:entries.length,wins:entries.filter(e=>e.won).length,gold:entries.reduce((sum,e)=>sum+e.gold,0),recruits:entries.filter(e=>e.recruit).length}};
 }
@@ -8330,7 +8417,8 @@ export default {
         if(path==='/api/community/arena-season-claim')return json(await claimArenaSeason(db,id));
         if(path==='/api/community/world-boss/claim')return json(await claimWorldBoss(db,id));
         if(path==='/api/community/ranked')return json(await rankedMatch(db,id,body));
-        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS,env.rareAlerts));
+        if(path==='/api/game/mode-auto'&&env.AUTOMATIC_MODES===true)return json(setModeAuto(db,id,body));
+        if(path==='/api/game')return json(await sync(db,id,body,env.RECOVERY_BATCH,env.RECOVERY_BUDGET_MS,env.rareAlerts,env.AUTOMATIC_MODES));
         if(path==='/api/community/profile'){
           let patch;
           const owner=await db.prepare('SELECT code FROM nexus_players WHERE id=?').bind(id).first();

@@ -70,10 +70,10 @@ export function createRareAlerts(db,config,{send=fetch,now=Date.now,log=console.
   const remove=db.prepare('DELETE FROM alca_rare_alerts WHERE player=? AND uid=?');
   return {
     // Chamado dentro da mesma transação que salva as capturas.
-    enqueue({player,playerName,captures,partial}){
+    enqueue({player,playerName,captures,partial,releaseDeferred=true}){
       for(const capture of captures)
         put.bind(player,capture.uid,playerName,captureLabel(capture),partial?0:1).run();
-      if(!partial)release.bind(player).run();
+      if(!partial&&releaseDeferred)release.bind(player).run();
     },
     async flush(){
       if(stopped||sending||now()<nextSend)return;

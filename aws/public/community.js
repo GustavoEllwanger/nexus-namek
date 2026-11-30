@@ -479,6 +479,7 @@ export function createCommunity({spriteURL,onSession,onChallenge}){
     claimArenaSeason:()=>request('/community/arena-season-claim',{}),
     worldBoss:()=>request('/community/world-boss'),
     claimWorldBoss:()=>request('/community/world-boss/claim',{}),
+    setModeAuto:options=>request('/game/mode-auto',options),
     generation:()=>generation,clear,game,tick,signIn,
     mount(){root.hidden=false;render();void loadSection().catch(error=>showMessage(error.message));},
     hide(){root.hidden=true;},
