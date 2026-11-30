@@ -1,3 +1,4 @@
+import {bossHealing,bossRecovery,capBossShield,pveMitigation,pveStunned} from './boss-balance.js';
 import {AVULSOS,AV_BASICS,AV_BARRAGES,primeKits} from './build71-kits.js';
 import {TOKYO_KITS,singulars} from './mundo-15-kits.js';
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
@@ -31,6 +32,7 @@ export class Combate {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
+    this.pveTuning=rosters[1].some(unit=>unit.pveTuning);
     this.limit = limit;
     this.time = 0;
     this.teams = rosters.map((team, side) => team.map((spec, slot) => ({
@@ -68,7 +70,7 @@ export class Combate {
   active(side) { return this.teams[side].find(u => this.alive(u)); }
   present(u) { return this.alive(u) && (this.mode === 'equipe' || this.active(u.side) === u); }
 
-  blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
+  blocked(u){return pveStunned(u,this.time,this.pveTuning)||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
     const haste=u.hasteUntil>this.time?.65:this.hasteUntil[u.side]>this.time?.8:1;
     const speed=(u.avRewindUntil>this.time?1+u.avRewindSpeed:1)*(u.avRushUntil>this.time?1.2:1)*
@@ -155,7 +157,7 @@ export class Combate {
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
     const mitigation = (magic ? victim.resistance : victim.defense) * (1 - ignoreDefense);
-    let value = this.outgoingPower(source,damage,!skill) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + mitigation/(source.scale || 1));
+    let value = this.outgoingPower(source,damage,!skill) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + pveMitigation(victim,mitigation/(source.scale || 1)));
     if(source.kotoUntil>this.time && (skill || false)){
       source.kotoUntil=0;
       value*=.65;
@@ -166,9 +168,11 @@ export class Combate {
       value*=.45;
       this.record('protege',victim,source);
     }
+    if(victim.bossShieldHp!=null)capBossShield(victim,this.time);
     const fateWard=victim.fateWard;
     if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
-      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      const blocked=fateWard.projectile&&victim.bossShieldHp==null?value*.65:
+        Math.min(fateWard.capacity,fateWard.projectile?value*.65:value);
       fateWard.capacity-=blocked;
       value-=blocked;
       if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
@@ -250,7 +254,7 @@ export class Combate {
 
   heal(unit, amount) {
     if (!this.alive(unit)) return;
-    unit.hp = Math.min(unit.maxHp, unit.hp + amount);
+    unit.hp = Math.min(unit.maxHp, unit.hp + bossHealing(unit,amount,this.time));
     this.record('cura', unit, undefined, { remaining: unit.hp });
   }
 
@@ -671,7 +675,8 @@ export class Combate {
         attack(bench?.70:1.10,bench?.46:.76,{magic:true,area:true,stun:450,ixaBonus:!bench});
         break;
       case 'tg_eto': {
-        carrier.shield=Math.max(carrier.shield,actor.maxHp*(bench?.16:.22));
+        const shieldHp=actor.bossShieldHp??actor.maxHp;
+        carrier.shield=Math.max(carrier.shield,shieldHp*(bench?.16:.22)*bossRecovery(actor,this.time));
         if(!bench)attack(1.45,.56,{area:true,dot:['tg_kakuja',.10,.60,4]});
         break;
       }
@@ -936,6 +941,7 @@ export class Combate {
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
+      for(const unit of this.teams[1])if(unit.bossShieldHp!=null)capBossShield(unit,this.time);
       if (!this.active(0) || !this.active(1)) break;
     }
     const live = this.teams.map(t=>t.some(u=>this.alive(u)));

@@ -1,9 +1,13 @@
 import {ATTEMPTS, DIFFICULTIES, LEVEL_UNLOCK, luckMultiplier, FLOORS, CAMP_INTERVAL, PASSIVE_HEAL, CAMP_HEAL, CAMP_REVIVE} from '../public/expedition-rules.js';
 
-const BASE_WEIGHTS=[.57,.27,.11197,.038,.008,.00165,.00032,.00005,.00001,.000005];
+const BASE_WEIGHTS=[.57,.27,.11197,.038,.008,.00165,.00032,.0000325,.00001,.000005];
+const SECRET_TIER_INDEX=6;
+const SECRET_RATE_FACTORS={treino:.35,leve:.50,padrao:.65,dificil:.80,extrema:.90};
+
 export function tierWeights(floor,difficulty){
   const mult=luckMultiplier(floor,difficulty);
   const weights=BASE_WEIGHTS.map((weight,index)=>index>=4?weight*mult:weight);
+  weights[SECRET_TIER_INDEX]*=SECRET_RATE_FACTORS[difficulty];
   weights[0]+=1-weights.reduce((sum,weight)=>sum+weight,0);
   if(weights[0]<.05){
     const lower=weights[1]+weights[2]+weights[3];
@@ -74,34 +78,85 @@ export function expeditionEnemies(floor,difficulty,level,game){
   const progress=(floor-1)/(FLOORS-1);
   const enemyFactor=DIFFICULTIES[difficulty].power*stageScale;
   const reserveFactor=roster.length>=4?.70:roster.length===3?.80:.89;
-  const factors=[.41+.71*progress,.34+.75*progress,.34+.75*progress,.45+.64*progress,.45+.64*progress];
+  const rise=Math.max(0,Math.min(1,(floor-25)/16));
+  const danger=({dificil:1.04,extrema:1.10})[difficulty]??0;
+  const health=(.41+.71*progress)*(1+danger*rise);
+  const offense=(.34+.75*progress)*(1+danger*rise*1.35);
+  const defense=.45+.39*progress;
+  const factors=[health,offense,offense,defense,defense];
   const xp=game.xpTo(level);
   const lead=game.CHARACTERS[roster[0].template??roster[0]];
   const right=roster.map((entry,index)=>{
     const id=entry.template??entry;
     if(!game.CHARACTERS[id]||game.CHARACTERS[id].tier>=9)throw Error('Adversário inválido na Expedição');
     const unit=game.fighter({id,uid:'expedition-enemy-'+index,xp},undefined,lead,true);
-    unit.sustain=.68;
+    unit.pveTuning='expedition';
     if(typeof entry==='object'){
       const boss=game.WORLDS[entry.world].boss;
       Object.assign(unit,{id:'expedition-boss-'+entry.world,name:boss.name,kind:boss.arenaKind??boss.kind,
         sprite:'enemy-'+(entry.world+1)+'-5',color:boss.color,skill:boss.skill??'Ofensiva de '+boss.name});
     }
-    for(const [i,key] of COMBAT_STATS.entries())unit[key]=Math.max(1,Math.round(unit[key]*enemyFactor*factors[i]*(index===0?1:reserveFactor)));
+    for(const [i,key] of COMBAT_STATS.entries()){
+      const scale=i<3?enemyFactor:stageScale;
+      unit[key]=Math.max(1,Math.round(unit[key]*scale*factors[i]*(index===0?1:reserveFactor)));
+    }
+    if(typeof entry==='object'||unit.kind==='tg_eto')unit.bossShieldHp=unit.hp;
     return unit;
   });
   return {name,world,right};
 }
 
-export function expeditionRecruit(floor,difficulty,pools,random){
+const TRAIT_RARITY_FACTORS=[2,2,3,3,4,4,4,4];
+function expeditionTrait(random,traits){
+  let draw=random(),total=0;
+  for(const {name,tier,odds} of traits){
+    const probability=1/(odds*TRAIT_RARITY_FACTORS[tier-1]);
+    total+=probability;
+    draw-=probability;
+    if(draw<0)return {name,probability};
+  }
+  return {name:null,probability:1-total};
+}
+
+export function expeditionRecruit(floor,difficulty,pools,random,traits){
   const weights=tierWeights(floor,difficulty);
   let draw=random(),tier=0;
   while(tier<weights.length-1&&draw>=weights[tier])draw-=weights[tier++];
   const pool=pools[tier],card=pool[Math.floor(random()*pool.length)];
-  const shinyChance=tier>=6&&tier<9?.10:.05;
+  const shinyChance=.05;
   const shiny=random()<shinyChance;
-  return {id:card.id,shiny,trait:null,oddsBasis:'recruitable',
-    odds:Math.round(pool.length/(weights[tier]*(shiny?shinyChance:1-shinyChance)))};
+  const trait=expeditionTrait(random,traits);
+  return {id:card.id,shiny,trait:trait.name,oddsBasis:'recruitable',
+    odds:Math.round(pool.length/(weights[tier]*(shiny?shinyChance:1-shinyChance)*trait.probability))};
+}
+
+export function expeditionRecruits(run,collection){
+  if(!run)return [];
+  if(Array.isArray(run.recruits))return run.recruits;
+  if(!run.replay)return [];
+  // Older saves only stored the latest replay. Recover the portion of the
+  // collection that can be attributed to this run without including past runs.
+  const last=run.replay.sequence;
+  const first=last-run.replay.floor+1;
+  const found=collection.flatMap(unit=>{
+    const sequence=Number(/^expedition-(\d+)$/.exec(unit.uid)?.[1]);
+    if(sequence<first||sequence>last||!Number.isSafeInteger(sequence))return [];
+    const floor=run.replay.floor-(last-sequence);
+    // Before the first camp, consecutive encounters have consecutive sequences.
+    return [{unit,floor:run.replay.floor<=CAMP_INTERVAL?floor:null,sequence}];
+  });
+  if(run.replay.recruit&&!found.some(entry=>entry.unit.uid===run.replay.recruit.uid)){
+    found.push({unit:run.replay.recruit,floor:run.replay.floor,sequence:last,...(run.replay.sale&&{sale:run.replay.sale})});
+  }
+  return found.sort((a,b)=>a.sequence-b.sequence);
+}
+
+function expeditionLaunchSeed(run){
+  const used=run.launchSeeds??=(run.replay?[run.replay.launchSeed]:[]);
+  let seed=crypto.getRandomValues(new Uint32Array(1))[0];
+  while(used.includes(seed))seed=(seed+1)>>>0;
+  used.push(seed);
+  return seed;
 }
 
 export function expeditionAction(state,action,now,context){
@@ -123,7 +178,7 @@ export function expeditionAction(state,action,now,context){
       attempts[difficulty]=(attempts[difficulty]??0)+1;
       state.expedition={day,attempts,sequence:stored.sequence+1,run:{
         difficulty,party,level:Math.max(90,...party.map(f=>f.level)),health:party.map(()=>1),
-        floor:1,status:'ready',campUsedAt:0,
+        floor:1,status:'ready',campUsedAt:0,recruits:[],
       }};
       return true;
     }
@@ -143,9 +198,10 @@ export function expeditionAction(state,action,now,context){
       if(!active)return false;
       const floor=run.floor+(run.status==='camp'?1:0);
       if(action.floor!==floor)return false;
+      run.recruits??=expeditionRecruits(run,state.collection);
       const left=run.party.flatMap((f,index)=>run.health[index]>0?[{...f,initialHpRatio:run.health[index]}]:[]);
       const {name,world,right}=expeditionEnemies(floor,run.difficulty,run.level,game);
-      const match=finishDuel(applyHealth(createDuel(left,right,LIMIT),left));
+      const match=finishDuel(applyHealth(createDuel(left,right,LIMIT,expeditionLaunchSeed(run)),left));
       const result=outcome(match);
       const healthByUid=new Map(match.sides[0].team.map(f=>[f.uid,Math.max(0,f.hp/f.maxHp)]));
       run.health=run.party.map(f=>healthByUid.get(f.uid)??0);
@@ -154,11 +210,13 @@ export function expeditionAction(state,action,now,context){
       const replay={expedition:true,physics:9,sequence:stored.sequence+1,floor,name,world,left,right,limit:LIMIT,
         launchSeed:match.launchSeed,result};
       if(result==='Vitória'){
-        const reward=expeditionRecruit(floor,run.difficulty,context.pools,random);
+        const reward=expeditionRecruit(floor,run.difficulty,context.pools,random,game.TRAITS);
         const unit={...reward,uid:'expedition-'+replay.sequence,xp:game.xpTo(Math.min(game.levelCap(state),run.level))};
-        game.addCapture(state,unit);
+        const sale=game.settleCapture(state,unit);
         captures.push(unit);
         replay.recruit=unit;
+        if(sale)replay.sale=sale;
+        run.recruits.push({floor,sequence:replay.sequence,unit,...(sale&&{sale})});
         if(run.status==='camp')run.health=run.health.map(hp=>hp>0?Math.min(1,hp+PASSIVE_HEAL):0);
       }
       run.replay=replay;

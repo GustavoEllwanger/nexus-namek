@@ -297,7 +297,7 @@ html[data-motion="off"] .arena *{animation:none!important;transition:none!import
 .enemy-portrait{flex:none;display:grid;place-items:center;width:56px;height:56px;border:2px solid #edd397;border-radius:50%;background:#212333ed;overflow:hidden}.enemy-portrait img{width:92%;height:92%;object-fit:contain;image-rendering:pixelated}
 #mode-fight:not(:empty),#ball-replay{margin-top:12px}.token-item{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.token-item img{width:74px;height:74px;object-fit:contain}.token-item h3{margin:0}.token-item div{flex:1 1 200px}
 
-.tower-followup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.tower-followup,.expedition-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
 .tower-followup p{flex-basis:100%;margin:0}
 .auto-tower[aria-pressed=true]{background:#b3eacb;color:#132b20;border-color:#82d6aa}
 
@@ -524,3 +524,31 @@ button.dex-card:hover,button.dex-card:focus-visible{border-color:#9de2c7;backgro
 .expedition-party{padding-inline-start:1.25rem}
 .expedition-party li{margin-block:.45rem}
 .expedition-party button{margin-inline-start:.5em}
+.expedition-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(165px,230px);gap:12px;align-items:start}
+.expedition-arena{min-width:0}
+.expedition-recruit-list{list-style:none;padding:0;margin:10px 0;display:grid;gap:6px;max-height:45vh;overflow:auto}
+.expedition-recruit-list li{min-width:0;border-bottom:2px solid var(--tone,transparent);background:#24263b;padding:8px;border-radius:8px;display:grid;gap:3px}
+.expedition-recruit-list img{height:52px;max-width:100%;object-fit:contain;image-rendering:pixelated}
+.expedition-recruit-list small{color:var(--muted)}
+#expedition-report-recruits{grid-template-columns:repeat(auto-fill,minmax(125px,1fr))}
+@media (max-width:780px){.expedition-layout{grid-template-columns:1fr}.expedition-layout .expedition-recruit-list{grid-template-columns:repeat(auto-fill,minmax(125px,1fr))}}
+
+#trait-items-layout{display:grid;grid-template-columns:minmax(265px,1fr) minmax(0,1.7fr);gap:16px;align-items:start}
+.traits-catalog h2{margin-top:0}
+.traits-catalog table{width:100%;border-collapse:collapse}
+.traits-catalog th,.traits-catalog td{padding:8px;text-align:left;vertical-align:middle}
+.traits-catalog th+th,.traits-catalog td{text-align:center}
+.traits-catalog tbody th,.traits-catalog tbody td{border-top:1px solid var(--line,#323748)}
+.traits-rarity-row th{background:#202536}
+.trait-buffs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.trait-buffs small{background:#24293a;border-radius:4px;padding:3px 6px;color:var(--ink);font-weight:400}
+.trait-protection-controls,.trait-reroll-member{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.trait-protection-controls{position:sticky;top:0;z-index:2;background:var(--panel,#171b26);padding:8px 0}
+.trait-unit-picker-title{display:none}
+.choosing-trait-unit .trait-unit-picker-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.choosing-trait-unit .swap>label,.choosing-trait-unit .rarity-sale,.choosing-trait-unit>.bulk-tools,.choosing-trait-unit>.bulk-tools+.caption{display:none}
+.trait-collection-pick{text-align:left;color:inherit;cursor:pointer}
+.trait-collection-pick:hover,.trait-collection-pick:focus-visible{border-color:var(--mint)}
+@media (max-width:760px){#trait-items-layout{grid-template-columns:1fr}.items-main{grid-row:1}}
+
+[data-saved-result] :is(#skill-banner,#duel-field,#duel-teams,#duel-log,#damage-feed){display:none}

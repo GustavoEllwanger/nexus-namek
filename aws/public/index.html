@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta name="nexus-build" content="nexus-namek-76">
+  <meta name="nexus-build" content="nexus-namek-86">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#000000"><meta name="description" content="RPG idle de combate automático. Monte um time e explore Namek.">
 <title>Alca RNG · Campanha dos mundos</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="stylesheet" href="style.css">
@@ -80,6 +80,11 @@
   <header><h2 id="away-title">Resumo da ausência</h2><p id="away-time"></p></header>
   <div id="away-stats"></div><h3>Personagens recrutados</h3><ul id="away-recruits"></ul>
   <footer><button class="primary" id="away-continue" autofocus>Continuar</button></footer>
+</dialog>
+<dialog id="expedition-report" class="away-dialog" aria-labelledby="expedition-report-title">
+  <header><h2 id="expedition-report-title">Resumo da Expedição</h2><p id="expedition-report-status"></p></header>
+  <h3>Personagens recrutados</h3><ul id="expedition-report-recruits" class="expedition-recruit-list"></ul>
+  <footer><button type="button" class="primary" id="expedition-report-close" autofocus>Continuar</button></footer>
 </dialog>
 <dialog id="character-profile" class="character-profile" aria-labelledby="profile-title">
   <div class="profile-shell">

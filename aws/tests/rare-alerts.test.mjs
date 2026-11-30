@@ -134,3 +134,41 @@ test('um aviso misterioso chega inteiro mesmo em um lote grande de recuperação
   assert.match(messages[1],/\n“Você já sabe o que precisa deixar para trás\.”$/);
   assert.doesNotMatch(messages[1],/Kurumi|Teste/);
 });
+
+test('webhook mantém o tópico ao confirmar a entrega e valida seu ID',()=>{
+  const settings={
+    ALCA_DISCORD_RARE_ROLE_ID:role,
+    ALCA_DISCORD_RARE_WEBHOOK:'https://discord.com/api/webhooks/123456789012345678/fake?thread_id=987654321098765432&wait=false',
+  };
+  assert.equal(readRareAlertConfig(settings).url.search,'?wait=true&thread_id=987654321098765432');
+  settings.ALCA_DISCORD_RARE_WEBHOOK=settings.ALCA_DISCORD_RARE_WEBHOOK.replace(/thread_id=\d+/,'thread_id=bad');
+  assert.equal(readRareAlertConfig(settings),null);
+});
+
+test('timeout HTTP preserva os avisos e retenta; credencial revogada pausa a fila',async t=>{
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  let time=0,attempts=0;
+  const logs=[];
+  const alerts=createRareAlerts(db,config,{
+    now:()=>time,log:message=>logs.push(message),
+    send:async()=>{
+      attempts++;
+      return attempts===1?new Response('{}',{status:408}):new Response('{"code":10015}',{status:404});
+    },
+  });
+  alerts.enqueue({player:'p',playerName:'Teste',captures:[{uid:'u',tier:8,name:'Kurumi'}],partial:false});
+  await alerts.flush();
+  time=29999;
+  await alerts.flush();
+  assert.equal(attempts,1);
+  time=30000;
+  await alerts.flush();
+  assert.equal(attempts,2);
+  time+=60000;
+  await alerts.flush();
+  assert.equal(attempts,2);
+  assert.match(logs[0],/HTTP 408.*nova tentativa/);
+  assert.match(logs[1],/HTTP 404 \(Discord 10015\).*fila pausada/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM alca_rare_alerts').first().n,1);
+});

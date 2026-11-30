@@ -1,4 +1,5 @@
-import {expeditionAction} from '../server/expedition.js';
+import {bossHealing,bossRecovery,capBossShield,pveMitigation,pveStunned} from './boss-balance.js';
+import {expeditionAction,expeditionRecruits} from '../server/expedition.js';
 import {applyExpeditionHealth,expeditionOutcome} from './expedition-rules.js';
 
 // Reserve the old per-account numbering ranges once, including gaps left by sales.
@@ -409,6 +410,7 @@ class Combate {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
+    this.pveTuning=rosters[1].some(unit=>unit.pveTuning);
     this.limit = limit;
     this.time = 0;
     this.teams = rosters.map((team, side) => team.map((spec, slot) => ({
@@ -446,7 +448,7 @@ class Combate {
   active(side) { return this.teams[side].find(u => this.alive(u)); }
   present(u) { return this.alive(u) && (this.mode === 'equipe' || this.active(u.side) === u); }
 
-  blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
+  blocked(u){return pveStunned(u,this.time,this.pveTuning)||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
     const haste=u.hasteUntil>this.time?.65:this.hasteUntil[u.side]>this.time?.8:1;
     const speed=(u.avRewindUntil>this.time?1+u.avRewindSpeed:1)*(u.avRushUntil>this.time?1.2:1)*
@@ -533,7 +535,7 @@ class Combate {
     const openPower = skill && !reflected && source.powerUntil > this.time;
     if (openPower) source.powerUntil = 0;
     const mitigation = (magic ? victim.resistance : victim.defense) * (1 - ignoreDefense);
-    let value = this.outgoingPower(source,damage,!skill) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + mitigation/(source.scale || 1));
+    let value = this.outgoingPower(source,damage,!skill) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + pveMitigation(victim,mitigation/(source.scale || 1)));
     if(source.kotoUntil>this.time && (skill || false)){
       source.kotoUntil=0;
       value*=.65;
@@ -544,9 +546,11 @@ class Combate {
       value*=.45;
       this.record('protege',victim,source);
     }
+    if(victim.bossShieldHp!=null)capBossShield(victim,this.time);
     const fateWard=victim.fateWard;
     if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
-      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      const blocked=fateWard.projectile&&victim.bossShieldHp==null?value*.65:
+        Math.min(fateWard.capacity,fateWard.projectile?value*.65:value);
       fateWard.capacity-=blocked;
       value-=blocked;
       if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
@@ -628,7 +632,7 @@ class Combate {
 
   heal(unit, amount) {
     if (!this.alive(unit)) return;
-    unit.hp = Math.min(unit.maxHp, unit.hp + amount);
+    unit.hp = Math.min(unit.maxHp, unit.hp + bossHealing(unit,amount,this.time));
     this.record('cura', unit, undefined, { remaining: unit.hp });
   }
 
@@ -1049,7 +1053,8 @@ class Combate {
         attack(bench?.70:1.10,bench?.46:.76,{magic:true,area:true,stun:450,ixaBonus:!bench});
         break;
       case 'tg_eto': {
-        carrier.shield=Math.max(carrier.shield,actor.maxHp*(bench?.16:.22));
+        const shieldHp=actor.bossShieldHp??actor.maxHp;
+        carrier.shield=Math.max(carrier.shield,shieldHp*(bench?.16:.22)*bossRecovery(actor,this.time));
         if(!bench)attack(1.45,.56,{area:true,dot:['tg_kakuja',.10,.60,4]});
         break;
       }
@@ -1314,6 +1319,7 @@ class Combate {
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
+      for(const unit of this.teams[1])if(unit.bossShieldHp!=null)capBossShield(unit,this.time);
       if (!this.active(0) || !this.active(1)) break;
     }
     const live = this.teams.map(t=>t.some(u=>this.alive(u)));
@@ -1502,6 +1508,7 @@ class Combate {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
+    this.pveTuning=rosters[1].some(unit=>unit.pveTuning);
     this.limit = limit;
     this.time = 0;
     this.teams = rosters.map((team, side) => team.map((spec, slot) => ({
@@ -1541,7 +1548,7 @@ class Combate {
   active(side) { return this.teams[side].find(u => this.alive(u)); }
   present(u) { return this.alive(u) && (this.mode === 'equipe' || this.active(u.side) === u); }
 
-  blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
+  blocked(u){return pveStunned(u,this.time,this.pveTuning)||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
     if(u.hasteUntil>this.time)return .65;
     return this.hasteUntil[u.side]>this.time?.8:1;
@@ -1740,7 +1747,7 @@ class Combate {
     }
     const charge=attack.interruptCharge&&this.arena?.secretCharges.find(e=>e.carrier===victim&&!e.bench&&!e.cancelled);
     const mitigation = (magic ? victim.resistance : victim.defense) * (1 - ignoreDefense);
-    let value = (attack.vectorPower??this.outgoingPower(source,damage,!skill)) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + mitigation/(source.scale || 1));
+    let value = (attack.vectorPower??this.outgoingPower(source,damage,!skill)) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + pveMitigation(victim,mitigation/(source.scale || 1)));
     if(elasticSave)value*=1-elastic.ratio;
     if(this.arena&&victim.singularSeal)value*=applySingularSeal(this.arena,victim,reflected);
     if(charge){
@@ -1770,11 +1777,13 @@ class Combate {
       const spent=Math.min(victim.moonShield,value);victim.moonShield-=spent;value-=spent;
       this.record('lunar',victim,source);
     }
+    if(victim.bossShieldHp!=null)capBossShield(victim,this.time);
     const barrierBefore=victim.divineShield?.amount??0;
     if(this.arena)value=divineMitigation(this.arena,source,victim,attack,value);
     const fateWard=victim.fateWard;
     if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
-      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      const blocked=fateWard.projectile&&victim.bossShieldHp==null?value*.65:
+        Math.min(fateWard.capacity,fateWard.projectile?value*.65:value);
       fateWard.capacity-=blocked;
       value-=blocked;
       if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
@@ -1909,7 +1918,7 @@ class Combate {
     }
     if(unit.soulWound>this.time){unit.soulWound=0;amount*=.5}
     const prev=unit.hp;
-    unit.hp = Math.min(unit.maxHp, unit.hp + amount);
+    unit.hp = Math.min(unit.maxHp, unit.hp + bossHealing(unit,amount,this.time));
     const link=unit.sageLink;
     if(link&&link.until>this.time&&this.alive(link.other)&&unit.hp>prev){
       link.other.hp=Math.min(link.other.maxHp,link.other.hp+(unit.hp-prev)*.5);
@@ -2180,6 +2189,7 @@ class Combate {
           else if (reserve.assist) this.use(reserve, target, reserve.assist, 'reserva');
         }
       }
+      for(const unit of this.teams[1])if(unit.bossShieldHp!=null)capBossShield(unit,this.time);
       if (!this.active(0) || !this.active(1)) break;
     }
     const live = this.teams.map(t=>t.some(u=>this.alive(u)));
@@ -3807,7 +3817,8 @@ function tokyoCast(m,f,enemy,role){
   if(!bench)f.actions++;
   const q={f,carrier,enemy,bench,born:m.t,stage:0,origin:fatePoint(other),angle:fateAngle(side,other),hits:0};
   if(f.kind==='tg_eto'){
-    grantShield(carrier,f.maxHp*(bench?.16:.22));
+    const shieldHp=f.bossShieldHp??f.maxHp;
+    grantShield(carrier,shieldHp*(bench?.16:.22)*bossRecovery(f,c.time));
     tokyoEffect(m,q,'guard',side,0,{duration:1.15,follow:carrier});
     if(bench)return true;
   }
@@ -5277,6 +5288,7 @@ function stepDuel(m){
   }
   if(m.damageFeed.length>12)m.damageFeed.length=12;
   for(const s of m.sides){const u=s.team[s.slot];if(u?.kind==='m_josuke'&&combat.present(u))josukeStep(m,u)}
+  for(const unit of b.team)if(unit.bossShieldHp!=null)capBossShield(unit,combat.time);
   const out=m.sides.map(s=>s.slot===s.team.length);
   if(out.some(Boolean))m.result=out[0]===out[1]?'Empate':out[0]?'Derrota':'Vitória';
   else if(m.t+1e-8>=m.limit){
@@ -6370,6 +6382,12 @@ function pickTrait(random,qualityBoost=0){
   for(const t of TRAITS){p-=mult(t)/t.odds;if(p<0)return t;}
   return null;
 }
+function recruitTrait(random,boost=0){
+  const trait=pickTrait(random,boost);
+  const weight=t=>(isEpicTrait(t)?1+boost:1)/t.odds;
+  const probability=trait?weight(trait):Math.max(.05,1-TRAITS.reduce((sum,t)=>sum+weight(t),0));
+  return {name:trait?.name??null,probability};
+}
 function recruitWeights(rarePercent){
   const base=UPGRADES.rastreio.values[0];
   const clamped=Math.min(65,Math.max(base,rarePercent));
@@ -6409,11 +6427,8 @@ function rollRecruit(random,luck=.10,universe='Dragon Ball',rarePercent=UPGRADES
   const baseShiny=tier>=7&&!prime?.10:.05;
   const shinyP=Math.min(.25,baseShiny*(1+shinyBoost));
   const shiny=random()<shinyP;
-  const trait=pickTrait(random,traitBoost);
-  const traitMult=t=>isEpicTrait(t)?(1+traitBoost):1;
-  const totalTraitP=TRAITS.reduce((sum,t)=>sum+traitMult(t)/t.odds,0);
-  const traitP=trait?traitMult(trait)/trait.odds:Math.max(.05,1-totalTraitP);
-  return {id:card.id,shiny,trait:trait?.name??null,oddsBasis:'recruitable',odds:Math.round(1/((prime?PRIME_CHANCE:weights[tier-1]-(allowPrime&&tier===weights.length?PRIME_CHANCE:0))*cardChance*(shiny?shinyP:1-shinyP)*traitP))};
+  const trait=recruitTrait(random,traitBoost);
+  return {id:card.id,shiny,trait:trait.name,oddsBasis:'recruitable',odds:Math.round(1/((prime?PRIME_CHANCE:weights[tier-1]-(allowPrime&&tier===weights.length?PRIME_CHANCE:0))*cardChance*(shiny?shinyP:1-shinyP)*trait.probability))};
 }
 
 const SALE_PRICES=[8,20,50,125,350,1000,3500,12000,40000,120000];
@@ -6465,7 +6480,7 @@ function makeBattle(state,start,boss=false,towerFloor=0){
     ?Math.round(1155*scale(Math.min(MAX_LEVEL,10*(encounterWorld+1)))/scale(10)*(1+encounterWorld*.10))
     :Math.round(rawHp*(1+hpBonus));
   const power=Math.round(rawPower*(1+damageBonus));
-  const baseEnemy={name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
+  const baseEnemy={...(boss?{bossShieldHp:hp,pveTuning:'boss'}:{}),name:towerFloor?`Torre ${towerFloor} · ${special.name}`:special?.name??area.enemy,hp,attack:power,magic:boss?Math.round(power*.88):power,defense:def,resistance:res,scale:grow,color:boss?world.boss.color:area.color,level,sprite:`enemy-${encounterWorld+1}-${boss?5:elite?4:state.area+1}`,interval:boss?3200:3000,skill:boss?(special.skill??'Ofensiva de '+special.name):null,kind:boss?world.boss.kind:null,x:60,y:50};
   const candidate = recruit && CHARACTERS[recruit.id].tier!==PRIME_TIER ? fighter({...recruit,xp:xpTo(level)},[60,50],null,false) : null;
   // Acima do nível 100, a cura e o escudo de um recruta inimigo são reduzidos (ver Combate.use). O fator
   // vem ao quadrado porque, além do escudo crescer, o PV do recruta cresce enquanto o dano por golpe estagna.
@@ -6599,15 +6614,12 @@ function settle(state,battle){
       const serial=1+(state.serials?.[key]??state.collection.reduce((max,c)=>c.id===id&&!!c.shiny===!!shiny?Math.max(max,c.serial):max,0));
       (state.serials??={})[key]=serial;
       const copy={...battle.recruit,uid:`catch-${state.index}`,xp:xpTo(Math.min(levelCap(state),battle.level)),serial};
-      const tier=CHARACTERS[id].tier;
-      if(tier!==PRIME_TIER&&saleMatches(state.autoSell,copy,state.collection)){
-        recordDex(state,copy);
-        entry.sold=copy;entry.saleGold=SALE_PRICES[tier-1];entry.gold+=entry.saleGold;state.gold+=entry.saleGold;
-        if(tier>=5){state.items??={};state.items.essence=(state.items.essence??0)+(tier-4);}
-      }else{
-        addCapture(state,copy);
-        entry.recruit=copy;
-      }
+      const sale=settleCapture(state,copy);
+      if(sale){
+        entry.sold=copy;
+        entry.saleGold=sale.gold;
+        entry.gold+=sale.gold;
+      }else entry.recruit=copy;
     }
     if(battle.boss && !battle.towerFloor){
       state.completed=true;
@@ -6811,7 +6823,7 @@ function ballBoss(index,level,factor,raid){
   const b=WORLDS[index].boss,g=scale(level)*factor;
   const [hp,attack,defense,resistance]=b.base.map(v=>Math.round(v*g));
   return {name:b.name,kind:b.arenaKind??b.kind??'freeza-boss',skill:['ov_ainz','tg_eto'].includes(b.arenaKind)?b.skill:bossKits[b.arenaKind]?.name??'Ofensiva de '+b.name,color:b.color,role:'Combatente',
-    sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,attack,magic:attack,defense,resistance,x:60,y:50};
+    sprite:'enemy-'+(index+1)+'-5',level,scale:g,speed:106,hp:raid?10000000:hp,bossShieldHp:hp,pveTuning:'boss',attack,magic:attack,defense,resistance,x:60,y:50};
 }
 function transcendentBoss(slotIndex,level,factor){
   const id=TRANSCENDENT_IDS[slotIndex%TRANSCENDENT_IDS.length];
@@ -6821,6 +6833,8 @@ function transcendentBoss(slotIndex,level,factor){
   f.magic=Math.round(f.magic*factor*0.85);
   f.defense=Math.round(f.defense*factor*0.85);
   f.resistance=Math.round(f.resistance*factor*0.85);
+  f.bossShieldHp=f.hp;
+  f.pveTuning='boss';
   return f;
 }
 function towerEnemies(floor){
@@ -7101,6 +7115,20 @@ function recordDex(state,unit){
     const traits=dex.traits??=[];
     if(!traits.includes(name))traits.push(name);
   }
+}
+function settleCapture(state,unit){
+  if(CHARACTERS[unit.id].tier===PRIME_TIER||!saleMatches(state.autoSell,unit,state.collection)){
+    addCapture(state,unit);
+    return null;
+  }
+  recordDex(state,unit);
+  const sale=raritySaleValue([unit]);
+  state.gold+=sale.gold;
+  if(sale.essence){
+    state.items??={};
+    state.items.essence=(state.items.essence??0)+sale.essence;
+  }
+  return sale;
 }
 function addCapture(state,unit){
   recordDex(state,unit);
@@ -7511,7 +7539,7 @@ function applyGameAction(state,action,now,confirmedSale=null){
     default: return false;
   }
 }
-return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,raritySellCandidates,raritySaleSnapshot,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction,xpTo,recruitPools,addCapture};
+return {AREAS,BOSS,WORLDS,worldOf,levelCap,COLORS,TIERS,spriteFor,CHARACTERS,SKILL_EFFECTS,TRAIT_MIGRATION,TRAITS,UPGRADES,xpFor,levelAt,xpProgress,maxLevel,readyForBoss,upgradeLevel,waitFor,buyUpgrade,fresh,MAX_STARS,TRAIT_PITY_LIMIT,PRESET_SLOTS,PRESET_LABELS,RAID_MILESTONES,WORLD_BOSS_MILESTONES,TOWER_AFFIXES,WEEKLY_TOWER_FLOORS,WEEKLY_TOWER_RULES,raidClaims,worldBossClaims,grantItems,awakenCost,dexMastery,slotTraits,loadoutChance,fighter,recruitRates,rollRecruit,SALE_PRICES,RECOVERY_MS,readyAt,makeBattle,saleSettings,describeAutoSell,advance,AWAY_THRESHOLD,AFK_ENCOUNTER_LIMIT,advanceWithPresence,startExploration,TOWER_LIMIT,towerPrize,towerAffix,raidToday,weeklyTowerToday,towerEnemies,weeklyTowerEnemies,challenge,formationSlots,formationCost,equip,unitPower,formationPower,projectedPower,leaderApplies,applyFormationPreset,autoFormation,dexSummary,canSellUnit,duplicateSellCandidates,raritySellCandidates,raritySaleSnapshot,sellUnit,goldShopPrice,resolveDefenseSquad,applyGameAction,xpTo,recruitPools,settleCapture,recruitTrait};
 })();
 const {advance,advanceWithPresence,applyGameAction,raritySellCandidates,raritySaleSnapshot,fighter,fresh,CHARACTERS,dexMastery,resolveDefenseSquad,WORLD_BOSS_MILESTONES,worldBossClaims,AFK_ENCOUNTER_LIMIT,recruitPools} =game;
 const {dailyCycle,weeklyCycle,arenaLeague,DEFAULT_PROFILE,appearancePatch,canEquipBackground,PROFILE_BODY_LIMIT,GIFT_GOLD} =communityRules;
@@ -7520,7 +7548,7 @@ class ApiError extends Error {
   constructor(status,message,code){super(message);this.status=status;this.code=code;}
 }
 function reject(status,message,code){throw new ApiError(status,message,code);}
-const BUILD='nexus-namek-76';
+const BUILD='nexus-namek-86';
 const MAX_OBSERVATION_AGE=30000;
 const RANKINGS_TTL=15000;
 const rankingsCache=new WeakMap();
@@ -7953,6 +7981,7 @@ async function sync(db,id,body,recoveryBatch,recoveryBudgetMs,rareAlerts){
   }
   delete state.seed;
   const catalog=ownSecretCatalog(state);
+  if(state.expedition?.run)state.expedition.run.recruits??=expeditionRecruits(state.expedition.run,state.collection);
   state.pending=clientBattle(state.pending);
   state.log=state.log.map(clientEntry);
   return {state,changed,catalog,finished:finished?{battle:clientBattle(finished.battle),entry:clientEntry(finished.entry)}:null,

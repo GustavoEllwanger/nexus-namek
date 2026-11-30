@@ -1,3 +1,4 @@
+import {bossHealing,bossRecovery,capBossShield,pveMitigation,pveStunned} from './boss-balance.js';
 import {AVULSOS,AV_BASICS,AV_BARRAGES,primeKits,primePercent} from './build71-kits.js';
 import {singulars,TOKYO_KITS} from './mundo-15-kits.js';
 import {slayerKits,chainsawKits,FATE_KITS,OVERLORD_KITS,AV_KITS} from './slayer-kits.js';
@@ -26,6 +27,7 @@ class Combate {
       throw new RangeError('Configuração de combate inválida.');
     }
     this.mode = mode;
+    this.pveTuning=rosters[1].some(unit=>unit.pveTuning);
     this.limit = limit;
     this.time = 0;
     this.teams = rosters.map((team, side) => team.map((spec, slot) => ({
@@ -65,7 +67,7 @@ class Combate {
   active(side) { return this.teams[side].find(u => this.alive(u)); }
   present(u) { return this.alive(u) && (this.mode === 'equipe' || this.active(u.side) === u); }
 
-  blocked(u){return u.stunUntil>this.time||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
+  blocked(u){return pveStunned(u,this.time,this.pveTuning)||(this.freezeUntil>this.time&&this.freezeOwner!==u);}
   pace(u){
     if(u.hasteUntil>this.time)return .65;
     return this.hasteUntil[u.side]>this.time?.8:1;
@@ -264,7 +266,7 @@ class Combate {
     }
     const charge=attack.interruptCharge&&this.arena?.secretCharges.find(e=>e.carrier===victim&&!e.bench&&!e.cancelled);
     const mitigation = (magic ? victim.resistance : victim.defense) * (1 - ignoreDefense);
-    let value = (attack.vectorPower??this.outgoingPower(source,damage,!skill)) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + mitigation/(source.scale || 1));
+    let value = (attack.vectorPower??this.outgoingPower(source,damage,!skill)) * interceptFactor * (victim.domainWard?.85:1) * (victim.exposedUntil>this.time?1.15:1) * affinity(source.color,victim.color) * (openPower ? 1.3 : 1) * 40 / (40 + pveMitigation(victim,mitigation/(source.scale || 1)));
     if(elasticSave)value*=1-elastic.ratio;
     if(this.arena&&victim.singularSeal)value*=applySingularSeal(this.arena,victim,reflected);
     if(charge){
@@ -294,11 +296,13 @@ class Combate {
       const spent=Math.min(victim.moonShield,value);victim.moonShield-=spent;value-=spent;
       this.record('lunar',victim,source);
     }
+    if(victim.bossShieldHp!=null)capBossShield(victim,this.time);
     const barrierBefore=victim.divineShield?.amount??0;
     if(this.arena)value=divineMitigation(this.arena,source,victim,attack,value);
     const fateWard=victim.fateWard;
     if(fateWard&&(this.time/1000)<fateWard.until&&value>0&&(!fateWard.projectile||attack.projectile)){
-      const blocked=fateWard.projectile?value*.65:Math.min(fateWard.capacity,value);
+      const blocked=fateWard.projectile&&victim.bossShieldHp==null?value*.65:
+        Math.min(fateWard.capacity,fateWard.projectile?value*.65:value);
       fateWard.capacity-=blocked;
       value-=blocked;
       if(fateWard.projectile||fateWard.capacity<=0)delete victim.fateWard;
@@ -433,7 +437,7 @@ class Combate {
     }
     if(unit.soulWound>this.time){unit.soulWound=0;amount*=.5}
     const prev=unit.hp;
-    unit.hp = Math.min(unit.maxHp, unit.hp + amount);
+    unit.hp = Math.min(unit.maxHp, unit.hp + bossHealing(unit,amount,this.time));
     const link=unit.sageLink;
     if(link&&link.until>this.time&&this.alive(link.other)&&unit.hp>prev){
       link.other.hp=Math.min(link.other.maxHp,link.other.hp+(unit.hp-prev)*.5);
@@ -2331,7 +2335,8 @@ function tokyoCast(m,f,enemy,role){
   if(!bench)f.actions++;
   const q={f,carrier,enemy,bench,born:m.t,stage:0,origin:fatePoint(other),angle:fateAngle(side,other),hits:0};
   if(f.kind==='tg_eto'){
-    grantShield(carrier,f.maxHp*(bench?.16:.22));
+    const shieldHp=f.bossShieldHp??f.maxHp;
+    grantShield(carrier,shieldHp*(bench?.16:.22)*bossRecovery(f,c.time));
     tokyoEffect(m,q,'guard',side,0,{duration:1.15,follow:carrier});
     if(bench)return true;
   }
@@ -3801,6 +3806,7 @@ function stepDuel(m){
   }
   if(m.damageFeed.length>12)m.damageFeed.length=12;
   for(const s of m.sides){const u=s.team[s.slot];if(u?.kind==='m_josuke'&&combat.present(u))josukeStep(m,u)}
+  for(const unit of b.team)if(unit.bossShieldHp!=null)capBossShield(unit,combat.time);
   const out=m.sides.map(s=>s.slot===s.team.length);
   if(out.some(Boolean))m.result=out[0]===out[1]?'Empate':out[0]?'Derrota':'Vitória';
   else if(m.t+1e-8>=m.limit){

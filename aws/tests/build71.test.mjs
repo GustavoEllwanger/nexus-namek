@@ -1,12 +1,15 @@
+import worker,{canStreamPrime} from '../public/_worker.js';
+import {openDatabase} from '../server/sqlite.js';
 import {authoritative,hydrateTestCatalog} from './private-test-catalog.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,open,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {request} from 'node:http';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {advance,applyGameAction,CHARACTERS,dexSummary,fighter,fresh,rollRecruit,spriteFor} from '../public/game.js';
@@ -106,38 +109,88 @@ function localRequest(origin,path,{data,token,label=path}={}){
     const req=request(origin+path,{
       method:data===undefined?'GET':'POST',
       agent:false,
-      signal:AbortSignal.timeout(12000),
+      signal:AbortSignal.timeout(path==='/api/health'?2000:12000),
       headers:{Origin:origin,...(data===undefined?{}:{'Content-Type':'application/json'}),
         ...(token?tokenHeaders(token):{})},
     },res=>{
-      const signature=Buffer.alloc(8);
-      let received=0;
       const chunks=[];
-      const isVideo=res.headers['content-type']==='video/mp4';
-      res.on('data',chunk=>{
-        if(!isVideo)chunks.push(chunk);
-        else if(received<signature.length)chunk.copy(signature,received,0,signature.length-received);
-        received+=chunk.length;
-      });
+      res.on('data',chunk=>chunks.push(chunk));
       res.on('error',cause=>reject(new Error('Falha lendo '+label,{cause})));
-      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,received,signature,
-        json:()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+      res.on('end',()=>{
+        const body=Buffer.concat(chunks);
+        resolve({status:res.statusCode,headers:res.headers,body,json:()=>JSON.parse(body.toString('utf8'))});
+      });
     });
-    req.on('error',cause=>reject(new Error('Falha na requisição '+label,{cause})));
+    req.on('error',cause=>reject(new Error('Falha na requisição '+label+' ('+(cause.code??cause.message)+')',{cause})));
     req.end(data===undefined?undefined:JSON.stringify(data));
   });
 }
 
-test('o vídeo privado exige captura do Prime específico na conta autenticada',async()=>{
+async function verifyPrimeVideoAccess(t){
+  const db=openDatabase(':memory:');
+  t.after(()=>db.close());
+  const origin='http://127.0.0.1:4173';
+  const request=(path,token,data)=>new Request(origin+path,{
+    method:data===undefined?'GET':'POST',
+    headers:{Origin:origin,...(token?tokenHeaders(token):{}),...(data===undefined?{}:{'Content-Type':'application/json'})},
+    body:data===undefined?undefined:JSON.stringify(data),
+  });
+  const post=(path,data,token)=>worker.fetch(request(path,token,data),{NEXUS_DB:db});
+  const register=async name=>{
+    const response=await post('/api/community/account',{name});
+    assert.equal(response.status,201);
+    return response.json();
+  };
+  const {player,token}=await register('Prime Teste Um'),other=await register('Prime Teste Dois');
+  const allowed=async(kind,access)=>Boolean(await canStreamPrime(db,request('/api/prime-video/'+kind,access),kind));
+  assert.equal(await allowed('prime_zeno'),false);
+  assert.equal(await allowed('prime_zeno',token),false);
+  const state=JSON.parse(db.prepare('SELECT game FROM nexus_players WHERE id=?').bind(player.id).first().game);
+  const save=()=>db.prepare('UPDATE nexus_players SET game=? WHERE id=?').bind(JSON.stringify(state),player.id).run();
+  state.collection.push({id:'prime_zeno',uid:'p1',xp:0,serial:1,shiny:false});
+  save();
+  assert.equal(await allowed('prime_zeno',token),false);
+  state.primeScenes={prime_zeno:{uid:'p1',seen:false}};
+  save();
+  assert.equal(await allowed('prime_zeno',token),true);
+  assert.equal(await allowed('prime_truth',token),false);
+  assert.equal(await allowed('prime_zeno',other.token),false);
+  const ack=()=>post('/api/game',{checkpoints:true,action:{type:'watchPrime',id:'prime_zeno'}},token).then(r=>r.json());
+  assert.equal((await ack()).changed,true);
+  assert.equal((await ack()).changed,false);
+  assert.equal(await allowed('prime_zeno',token),true);
+  const media=await open(new URL('../private/cutscenes/prime_zeno.mp4',import.meta.url),'r');
+  try{
+    const header=Buffer.alloc(8);
+    assert.equal((await media.read(header,0,header.length,0)).bytesRead,header.length);
+    assert.equal(header.subarray(4).toString(),'ftyp');
+  }finally{await media.close();}
+}
+
+test('o vídeo privado exige captura do Prime específico na conta autenticada',async t=>{
+  if(process.env.ALCA_DEPLOY_SMOKE==='1')return verifyPrimeVideoAccess(t);
   const dir=await mkdtemp(join(tmpdir(),'alca71-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
   const file=join(dir,'save.sqlite');
+  const fixture=Buffer.alloc(8);
+  const media=await open(new URL('../private/cutscenes/prime_zeno.mp4',import.meta.url),'r');
+  try{assert.equal((await media.read(fixture,0,fixture.length,0)).bytesRead,fixture.length);}
+  finally{await media.close();}
+  assert.equal(fixture.subarray(4).toString(),'ftyp');
+  // Use the real video header but complete the HTTP transfer with a tiny fixture.
+  await mkdir(join(dir,'private/cutscenes'),{recursive:true});
+  await writeFile(join(dir,'private/cutscenes/prime_zeno.mp4'),fixture);
+  await writeFile(join(dir,'package.json'),'{"type":"module"}');
+  await cp(new URL('../server',import.meta.url),join(dir,'server'),{recursive:true});
+  await symlink(fileURLToPath(new URL('../public',import.meta.url)),join(dir,'public'),'dir');
   const listener=createServer();
   listener.listen(0,'127.0.0.1');
   await once(listener,'listening');
   const {port}=listener.address();
   await new Promise(resolve=>listener.close(resolve));
   const origin='http://127.0.0.1:'+port;
-  const child=spawn(process.execPath,['server/index.js'],{
+  const child=spawn(process.execPath,['--preserve-symlinks','server/index.js'],{
+    cwd:dir,
     env:{...process.env,ALCA_DB:file,ALCA_HOST:'127.0.0.1',ALCA_PORT:String(port),ALCA_PUBLIC_URL:origin},
     stdio:['ignore','pipe','pipe'],
   });
@@ -147,7 +200,7 @@ test('o vídeo privado exige captura do Prime específico na conta autenticada',
   child.stdout.resume();
   try{
     let ready=false;
-    for(let i=0;i<80;i++){
+    for(const deadline=Date.now()+10000;Date.now()<deadline;){
       if(child.exitCode!==null||child.signalCode!==null)break;
       if(await localRequest(origin,'/api/health').then(r=>r.status===200).catch(()=>false)){
         ready=true;
@@ -182,18 +235,17 @@ test('o vídeo privado exige captura do Prime específico na conta autenticada',
     assert.equal(res.status,200);
     assert.equal(res.headers['content-type'],'video/mp4');
     assert.match(res.headers['cache-control'],/no-store/);
-    assert.equal(res.signature.subarray(4,8).toString(),'ftyp');
-    assert.equal(res.received,Number(res.headers['content-length']));
+    assert.deepEqual(res.body,fixture);
+    assert.equal(Number(res.headers['content-length']),fixture.length);
     const ack=()=>post('/api/game',{checkpoints:true,action:{type:'watchPrime',id:'prime_zeno'}},token).then(r=>r.json());
     assert.equal((await ack()).changed,true);
     assert.equal((await ack()).changed,false);
     const replay=await get('prime_zeno',token,'reprodução após assistir');
     assert.equal(replay.status,200);
-    assert.equal(replay.received,res.received);
+    assert.deepEqual(replay.body,fixture);
   }finally{
     // Stop only the disposable test server, even after a broken HTTP connection.
     child.kill('SIGKILL');
     await closed;
-    await rm(dir,{recursive:true,force:true});
   }
 });

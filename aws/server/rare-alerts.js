@@ -26,7 +26,10 @@ export function readRareAlertConfig(env){
     if(url.origin!=='https://discord.com'||url.username||url.password||
       !/^\/api(?:\/v\d+)?\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]+$/.test(url.pathname)||
       !/^\d{17,20}$/.test(role??''))return null;
+    const thread=url.searchParams.get('thread_id');
+    if(thread!==null&&!/^\d{17,20}$/.test(thread))return null;
     url.search='?wait=true';
+    if(thread)url.searchParams.set('thread_id',thread);
     url.hash='';
     return {url,role};
   }catch{return null;}
@@ -94,10 +97,13 @@ export function createRareAlerts(db,config,{send=fetch,now=Date.now,log=console.
         }else if(response.ok){
           db.transaction(()=>{for(const row of rows)remove.bind(row.player,row.uid).run();});
         }else{
-          // Uma URL revogada ou sem acesso exige correção no Discord e reinício do serviço.
-          if(response.status>=400&&response.status<500)stopped=true;
+          const details=await response.json().catch(()=>null);
+          const code=Number.isInteger(details?.code)?' (Discord '+details.code+')':'';
+          // Não insista com credenciais inválidas, destinos removidos ou configurações rejeitadas.
+          if(response.status>=400&&response.status<500&&response.status!==408)stopped=true;
           nextSend=now()+RETRY_MS;
-          log('Alca RNG · webhook de capturas retornou HTTP '+response.status);
+          log('Alca RNG · webhook de capturas retornou HTTP '+response.status+code+
+            (stopped?' · fila pausada. Confira a integração e reinicie o serviço.':' · nova tentativa em 30 s.'));
         }
         if(!response.bodyUsed)await response.body?.cancel();
       }catch{

@@ -22,8 +22,10 @@ const databasePath=resolve(process.env.ALCA_DB||resolve(source,'../data/alca.sql
 if(databasePath===publicDir||databasePath.startsWith(publicDir+sep))throw Error('O arquivo SQLite deve ficar fora de public/.');
 const db=openDatabase(databasePath);
 const rareConfig=readRareAlertConfig(process.env);
-if(!rareConfig&&(process.env.ALCA_DISCORD_RARE_WEBHOOK||process.env.ALCA_DISCORD_RARE_ROLE_ID))
-  console.error('Alca RNG · configure a URL do webhook do Discord e o ID do cargo para ativar os avisos.');
+if(rareConfig)console.info('Alca RNG · fila de avisos de capturas do Discord ativa.');
+else if(process.env.ALCA_DISCORD_RARE_WEBHOOK||process.env.ALCA_DISCORD_RARE_ROLE_ID)
+  console.error('Alca RNG · avisos de capturas do Discord desativados: confira a configuração do webhook e do cargo.');
+else console.info('Alca RNG · avisos de capturas do Discord desativados: webhook e cargo ausentes.');
 const rareAlerts=rareConfig?createRareAlerts(db,rareConfig):null;
 const env={NEXUS_DB:db,rareAlerts,
   RECOVERY_BATCH:process.env.ALCA_RECOVERY_BATCH,

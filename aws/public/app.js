@@ -28,7 +28,7 @@ const time = milliseconds=>{const sec=Math.max(0,Math.ceil(milliseconds/1000));r
 const copy=id=>state.collection.find(c=>c.uid===id);
 const card=id=>CHARACTERS[copy(id).id];
 const isPaused=()=>Boolean(state.paused??!state.running);
-let preferences={motion:true,numbers:true};
+let preferences={motion:true,numbers:true,towerResultOnly:false,expeditionResultOnly:false};
 try{preferences={...preferences,...JSON.parse(localStorage.getItem('nexus.display')||'{}')};}catch{}
 document.documentElement.dataset.motion=preferences.motion?'on':'off';
 
@@ -240,28 +240,40 @@ function raidInfo(){
 }
 let modeTickKey='',mode='raid', fightContext='arena', floorPage=null;
 let expeditionDifficulty='padrao',requestingExpedition=false;
-let autoExpedition=false,expeditionAdvanceAt=0;
+let autoExpedition=false,expeditionAdvanceAt=0,expeditionReportSeen=null;
+const TOWER_ADVANCE_DELAY=2000;
 let autoTower=false,liveTowerSequence=null,towerAdvanceAt=0;
+function currentTowerRun(){
+  return fightContext==='tower'&&liveTowerSequence!==null&&viewingRun?.sequence===liveTowerSequence;
+}
 function towerVictory(){
-  return fightContext==='tower' && duel?.result==='Vitória' && viewingRun?.result==='Vitória' &&
-    liveTowerSequence!==null && viewingRun.sequence===liveTowerSequence &&
-    viewingRun.sequence===state.ballSequence && viewingRun.floor===state.towerCleared;
+  return currentTowerRun()&&duel?.result!=null&&viewingRun.result==='Vitória'&&
+    liveTowerSequence===state.ballSequence&&viewingRun.floor===state.towerCleared;
+}
+function canStartTower(floor,now){
+  return tab==='modos'&&mode==='tower'&&floor===(state.towerCleared??0)+1&&
+    !requestingRun&&duel?.result!==null&&now>=towerAdvanceAt&&
+    state.unlocked>=9&&!state.towerQueued&&!state.pending?.towerFloor&&
+    state.team.some(uid=>readyAt(state,uid)<=now);
 }
 function updateTowerAdvance(now){
-  if(!autoTower||!towerVictory()||tab!=='modos'||mode!=='tower'||document.hidden||requestingRun)return;
-  if(!towerAdvanceAt)towerAdvanceAt=now+2000;
-  if(now<towerAdvanceAt||!state.team.length||!state.team.every(uid=>readyAt(state,uid)<=now))return;
-  void enterChallenge('tower');
+  const floor=(state.towerCleared??0)+1;
+  if(autoTower&&towerVictory()&&!document.hidden&&canStartTower(floor,now)&&
+    state.team.every(uid=>readyAt(state,uid)<=now))void enterChallenge('tower',floor);
 }
 function finishTowerPlayback(){
-  if(fightContext!=='tower'||liveTowerSequence===null||viewingRun?.sequence!==liveTowerSequence)return;
-  if(viewingRun.result!=='Vitória'||duel.result!=='Vitória'){
-    loginRequired=false;
-  const restoreForm=$('#account-restore');
-  restoreForm.reset();restoreForm.hidden=true;
-  autoTower=false;liveTowerSequence=null;
-  }
-  towerAdvanceAt=0;
+  if(!currentTowerRun())return;
+  towerAdvanceAt=gameNow()+TOWER_ADVANCE_DELAY;
+  if(viewingRun.result!=='Vitória')autoTower=false;
+}
+function showSavedChallengeResult(run=viewingRun){
+  viewingRun=run;rival=null;
+  duel={result:run.result,summaryOnly:true};
+  frameTime=0;carry=0;
+}
+function recoverTowerPlayback(error){
+  console.warn('Não foi possível reproduzir o combate da Torre infinita.',error);
+  showSavedChallengeResult();
 }
 const savedFights=new Map();
 function switchFight(key){
@@ -272,18 +284,65 @@ function switchFight(key){
 }
 const arenaReplay={9:{createDuel,stepDuel,finishDuel},8:build70Duel,7:build69Duel,6:singularDuel,5:rebalanceDuel,4:build57Duel,3:frozenDuel,2:previousDuel};
 function replayRules(run){return arenaReplay[run.physics]??legacyDuel}
-function watchRun(run){
-  if(!run.ranked)mode=run.expedition?'expedition':run.raid?'raid':run.weekly?'weeklyTower':'tower';
-  tab=run.ranked?'arena':'modos';
-  switchFight(run.ranked?'arena':mode);
+function loadRunReplay(run){
   viewingRun=run;rival=null;
   duel=replayRules(run).createDuel(run.left,run.right,run.limit,run.launchSeed);
   if(run.expedition)applyExpeditionHealth(duel,run.left);
   frameTime=0;carry=0;
+}
+function loadExpeditionResult(run){
+  try{
+    loadRunReplay(run);
+    if(preferences.expeditionResultOnly)previewExpeditionArena();
+  }catch(error){finishExpeditionWithSavedResult(error);}
+}
+function previewExpeditionArena(){
+  duel.expeditionOpening??={};
+}
+function advanceExpeditionOpening(now){
+  const opening=duel.expeditionOpening;
+  if(opening.startedAt===undefined){
+    const field=$('#duel-field');
+    if(!field||field.hidden)return;
+    opening.startedAt=now;
+    const backdrop=/url\(["']?(.*?)["']?\)/.exec(getComputedStyle(field).getPropertyValue('--paisagem'))?.[1];
+    const fighters=duel.sides.map(side=>side.team[side.slot]?.sprite).filter(Boolean).map(spriteURL);
+    const assets=[...new Set([backdrop,...fighters].filter(Boolean))];
+    Promise.all(assets.map(source=>{
+      const image=new Image();
+      image.src=source;
+      return image.decode().catch(()=>{});
+    })).then(()=>{opening.loaded=true;});
+  }
+  // Keep the opening on screen even when an image request fails or stalls.
+  if(opening.loaded||now-opening.startedAt>=2000)opening.revealAt??=now+650;
+  if(now>=opening.revealAt)duel.result=viewingRun.result;
+}
+function watchRun(run,{liveTower=false}={}){
+  if(!run.ranked)mode=run.expedition?'expedition':run.raid?'raid':run.weekly?'weeklyTower':'tower';
+  tab=run.ranked?'arena':'modos';
+  switchFight(run.ranked?'arena':mode);
+  if(run.expedition){autoExpedition=false;expeditionAdvanceAt=0;}
+  if(fightContext==='tower'){
+    liveTowerSequence=liveTower?run.sequence:null;
+    if(liveTower){towerAdvanceAt=0;floorPage=null;}
+    else autoTower=false;
+  }
+  if(liveTower&&preferences.towerResultOnly){
+    showSavedChallengeResult(run);finishTowerPlayback();
+  }else{
+    try{loadRunReplay(run);}
+    catch(error){
+      if(run.expedition)finishExpeditionWithSavedResult(error);
+      else if(fightContext==='tower'){recoverTowerPlayback(error);finishTowerPlayback();}
+      else throw error;
+    }
+  }
   history.replaceState(null,'','#'+tab);renderPanel();
   if(!run.ranked)$('#mode-fight')?.scrollIntoView({block:'start'});
 }
-async function enterChallenge(type){
+async function enterChallenge(type,towerFloor){
+  if(type==='tower'&&!canStartTower(towerFloor,gameNow()))return;
   if(requestingRun||duel?.result===null){note('Conclua o combate em andamento.');return;}
   requestingRun=true;
   try{
@@ -293,14 +352,13 @@ async function enterChallenge(type){
     const weeklyFloor=(state.weeklyTower?.week===wt.week?state.weeklyTower.cleared:0)+1;
     const payload=type==='weeklyTower'
       ?{type,sequence,week:wt.week,floor:weeklyFloor}
-      :{type,sequence,day:raidInfo().day,floor:(state.towerCleared??0)+1};
+      :{type,sequence,day:raidInfo().day,floor:towerFloor??(state.towerCleared??0)+1};
     const ok=await transaction(payload);
     if(state.created!==account)return;
     if(ok&&state.ballRun?.sequence===sequence+1){
       if(type==='tower'&&state.ballRun.result==='Vitória')boards.delete(community.playerId()+'/tower');
       if(type==='raid')worldBossUntil=0;
-      if(type==='tower'){liveTowerSequence=sequence+1;towerAdvanceAt=0;floorPage=null;}
-      watchRun(state.ballRun);
+      watchRun(state.ballRun,{liveTower:type==='tower'});
     }else{
       if(type==='tower'){autoTower=false;liveTowerSequence=null;}
       note('Desafio indisponível. Confira as tentativas, a regra semanal, o acesso à Torre e a recuperação do time.');
@@ -324,10 +382,11 @@ function duelPanel(panel,challenge=false){
   }
   if(challenge){
     $('#duel-start').hidden=true;$('#duel-train').hidden=true;
-    $('#duel-skip').hidden=duel?.result!==null;
+    $('#duel-skip').hidden=duel?.result!==null||Boolean(duel?.expeditionOpening);
     $('#duel-rival').textContent=viewingRun.expedition
       ? 'Encontro '+viewingRun.floor+' · '+viewingRun.name+' · '+WORLDS[viewingRun.world].name
       : (viewingRun.raid?'Raid':viewingRun.weekly?'Torre semanal · Andar '+viewingRun.floor:'Andar '+viewingRun.floor)+(viewingRun.affix?' · '+viewingRun.affix:'')+' · '+viewingRun.right[0].name;
+    panel.querySelector('.duel-card').toggleAttribute('data-saved-result',Boolean(duel?.summaryOnly));
     paintDuel();return;
   }
   $('#arena-find').hidden=!community?.ready();
@@ -414,6 +473,11 @@ function paintAttacks(canvas,m,balls){
     ctx.stroke();
   }
 }
+function savedChallengeDetails(run){
+  return run.result+' · '+int.format(run.damage??0)+' dano'+
+    (run.items?' · +'+run.items+(run.items===1?' token de reroll':' tokens de reroll'):'')+
+    (run.reward?' · +'+int.format(run.reward)+' ouro':'');
+}
 function paintDuel(){
   const field=$('#duel-field');if(!field)return;
   const bossWorld=Number(/^enemy-(\d+)-5$/.exec(viewingRun?.right?.[0]?.sprite??'')?.[1]);
@@ -424,9 +488,13 @@ function paintDuel(){
   const outcome=$('#duel-outcome');
   outcome.hidden=!duel?.result;
   outcome.textContent=duel?.result?(viewingRun?.result??duel.result):'';
+  if(duel?.summaryOnly){
+    $('#duel-status').textContent=viewingRun.expedition?'':savedChallengeDetails(viewingRun);
+    return;
+  }
   const banner=$('#skill-banner');
   if(banner){
-    const recent=duel?.skills.filter(e=>duel.t-e.time<=2.5)??[];
+    const recent=duel?.result?[]:duel?.skills.filter(e=>duel.t-e.time<=2.5)??[];
     const label=recent.slice(0,2).reverse().map(e=>(e.side?'Adversário':'Você')+' · '+e.text).join('  /  ');
     if(banner.textContent!==label)banner.textContent=label;
     banner.hidden=!label;
@@ -436,7 +504,17 @@ function paintDuel(){
     $('#duel-teams').textContent=playerSquad().map(u=>u.name).join(' → ');$('#duel-log').textContent='';return;
   }
   field.hidden=false;
-  const animated=paintAttacks(field.querySelector('.arena-vfx'),duel,[field.children[0],field.children[1]]);
+  const canvas=field.querySelector('.arena-vfx');
+  let animated;
+  if(!duel.fxFailed){
+    try{animated=paintAttacks(canvas,duel,[field.children[0],field.children[1]]);}
+    catch(error){
+      if(!viewingRun?.expedition&&!(fightContext==='tower'&&viewingRun))throw error;
+      duel.fxFailed=true;
+      canvas.width=canvas.width;
+      console.warn('O combate continuou sem os efeitos da arena.',error);
+    }
+  }
   drawDamage(field);
   const rows=duel.sides.map((s,i)=>{
     const f=s.team[s.slot],ball=field.children[i];
@@ -463,23 +541,39 @@ function paintDuel(){
     }
     return '<section><small>'+(i?'ADVERSÁRIO':'SUA FORMAÇÃO')+'</small><strong>'+(f?.name??'Equipe eliminada')+'</strong>'+(f?'<progress max="'+f.maxHp+'" value="'+Math.ceil(f.hp)+'"></progress><small>'+Math.ceil(f.hp)+'/'+f.maxHp+' PV'+((f.divineShield?.until>duel.t?f.divineShield.amount:0)+f.shield>0?' · '+Math.ceil((f.divineShield?.until>duel.t?f.divineShield.amount:0)+f.shield)+' de escudo':'')+'</small><b class="collision-power">Dano de colisão · '+damageText(collisionPower(duel,f))+'</b><small>+'+collisionBonus(f.hits)+'% por colisões · antes da defesa e da afinidade</small>':'')+'<small>Reserva · '+(s.team.slice(s.slot+1).map(u=>u.name).join(', ')||'—')+'</small></section>';
   }).join('');
-  if($('#duel-teams').innerHTML!==rows)$('#duel-teams').innerHTML=rows;
-  $('#duel-status').textContent=duel.result&&viewingRun?.expedition?
+  const teams=$('#duel-teams');
+  teams.hidden=Boolean(duel.expeditionOpening&&duel.result);
+  if(teams.innerHTML!==rows)teams.innerHTML=rows;
+  $('#duel-status').textContent=duel.expeditionOpening?(duel.result?'':'Abertura do encontro') :
+    duel.result&&viewingRun?.expedition?
     viewingRun.result+' · '+(duel.t>=viewingRun.limit?'Tempo esgotado':'Combate concluído') :
     duel.result&&viewingRun?.ranked?
     viewingRun.result+' · '+(viewingRun.delta>0?'+':'')+viewingRun.delta+' pontos'+(viewingRun.trophies?' · +'+viewingRun.trophies+(viewingRun.trophies===1?' troféu':' troféus'):''):duel.result&&viewingRun?
-    (viewingRun.result??duel.result)+' · '+int.format(viewingRun.damage)+' dano'+(viewingRun.items?' · +'+viewingRun.items+(viewingRun.items===1?' token de reroll':' tokens de reroll'):'')+(viewingRun.reward?' · +'+int.format(viewingRun.reward)+' ouro':''):
+    savedChallengeDetails(viewingRun):
     duel.result??('Em combate · '+Math.floor(duel.t)+' s');
-  $('#duel-log').textContent=duel.events.filter(text=>!viewingRun?.expedition||!text.startsWith('Tempo esgotado')).slice(0,3).join('  •  ');
+  $('#duel-log').textContent=duel.events.filter(text=>!viewingRun?.expedition||(!text.startsWith('Tempo esgotado')||viewingRun.right.some(unit=>unit.bossShieldHp!=null))).slice(0,3).join('  •  ');
 }
 function duelFrame(now){
+  requestAnimationFrame(duelFrame);
   if((tab==='arena'||tab==='modos')&&!document.hidden&&duel&&duel.result===null){
-    carry+=frameTime?Math.min(.15,(now-frameTime)/1000):0;frameTime=now;
-    while(carry>=1/60&&duel.result===null){
-      if(viewingRun)replayRules(viewingRun).stepDuel(duel);else advanceFriendlyDuel();
-      carry-=1/60;
+    if(duel.expeditionOpening){
+      advanceExpeditionOpening(now);
+      if(duel.result===null)return;
+    }else{
+      carry+=frameTime?Math.min(.15,(now-frameTime)/1000):0;frameTime=now;
+      while(carry>=1/60&&duel.result===null){
+        try{
+          if(viewingRun)replayRules(viewingRun).stepDuel(duel);else advanceFriendlyDuel();
+        }catch(error){
+          if(viewingRun?.expedition)finishExpeditionWithSavedResult(error);
+          else if(fightContext==='tower'&&viewingRun)recoverTowerPlayback(error);
+          else throw error;
+        }
+        carry-=1/60;
+      }
     }
     if(duel.result!==null){
+      if(fightContext==='tower'&&viewingRun&&duel.result!==viewingRun.result)showSavedChallengeResult();
       if(duel.bossFx?.length)duel.bossEndAt=now;
       finishTowerPlayback();renderPanel();if(viewingRun?.expedition){showAway();queuePrime();}
     }else paintDuel();
@@ -491,7 +585,11 @@ function duelFrame(now){
       if(!duel.bossFx)delete duel.bossEndAt;
     }
   }
-  requestAnimationFrame(duelFrame);
+}
+function finishExpeditionWithSavedResult(error){
+  console.warn('Não foi possível reproduzir o encontro da Expedição.',error);
+  showSavedChallengeResult();
+  note('A animação falhou. O resultado e os recrutas foram salvos.');
 }
 function advanceFriendlyDuel(){
     const home=duel.sides[0],previousSlot=home.slot;
@@ -520,11 +618,13 @@ const community=createCommunity({spriteURL,onChallenge(profile){
   loginRequired=false;
   closePrime();
   locallySettledEnds.clear();
-  itemReroll.uid=null;itemReroll.lockTrait=null;
+  Object.assign(itemReroll,{uid:null,slot:0,catalyst:false,lockTrait:null});
+  choosingTraitUnit=false;rerollProtectionDraft=null;rerollProtectionSaving=false;
   const restoreForm=$('#account-restore');
   restoreForm.reset();restoreForm.hidden=true;
   autoTower=false;liveTowerSequence=null;towerAdvanceAt=0;
   requestingExpedition=false;expeditionDifficulty='padrao';autoExpedition=false;expeditionAdvanceAt=0;
+  expeditionReportSeen=null;$('#expedition-report').close();
   arenaLogData=null;arenaLogUntil=0;worldBossData=null;worldBossUntil=0;
   boards.clear();shopMessage='';savedFights.clear();floorPage=null;rankedMessage='';rankedRetry=0;rankedState=null;duel=null;rival=null;viewingRun=null;raidClock=null;opponentRequest++;$('#arena-opponents')?.replaceChildren();
   state=data?.state??load()??fresh(Date.now(),crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -587,7 +687,7 @@ let lastObservation=document.hidden?null:Date.now();
 let sentObservation=null;
 let renderedReport='';
 function showAway(){
-  if(connecting()||expeditionPlaying()||requestingExpedition)return;
+  if(connecting()||expeditionPlaying()||requestingExpedition||$('#expedition-report').open)return;
   const dialog=$('#away-dialog'),r=state.awayReports?.[0];
   if(!r){if(dialog.open)dialog.close();renderedReport='';return;}
   if(document.hidden||!document.hasFocus())return;
@@ -677,7 +777,7 @@ function transaction(action,offline=false,confirmedSale=null){
         ok=action?Boolean(data.changed):true;
         if(firstConnection){arenaRecovery=loadArenaRecovery();finishedBattle=null;stageKey='';}
         if(data.finished&&!locallySettledEnds.has(data.finished.battle.end))finishedBattle=data.finished;
-        if((firstConnection||data.changed||data.entries.length||previous.gold!==state.gold||previous.traitItems!==state.traitItems||previous.arenaTrophies!==state.arenaTrophies)&&!drag)renderPanel();
+        if((firstConnection||data.changed||previous.expedition?.sequence!==state.expedition?.sequence||data.entries.length||previous.gold!==state.gold||previous.traitItems!==state.traitItems||previous.arenaTrophies!==state.arenaTrophies)&&!drag)renderPanel();
         if(firstConnection&&tab==='comunidade')community.mount();
         if(profileUid)renderProfile();
         if(!state.awayReports?.length&&data.offline.total>25){
@@ -1169,7 +1269,7 @@ function filteredCollection(){
 }
 function renderCollectionGrid(){
   const grid=$('#collection-list');if(!grid)return;
-  updateRaritySale();
+  if(!choosingTraitUnit)updateRaritySale();
   const slots=formationSlots(state);
   const index=pickSlot??(slots.includes(null)?slots.indexOf(null):3);
   const items=filteredCollection();
@@ -1178,6 +1278,7 @@ function renderCollectionGrid(){
   const countEl=$('#collection-filtered-count');
   if(countEl)countEl.textContent=items.length===state.collection.length?`${state.collection.length} personagens recrutados`:`Mostrando ${items.length} de ${state.collection.length} personagens`;
   grid.innerHTML=items.length?items.map(({unit,c,power,potential,level})=>{
+    if(choosingTraitUnit)return `<button type="button" class="collection-card trait-collection-pick" data-pick-trait-unit="${esc(unit.uid)}">${unitSummary(unit)}<small>${esc(c.role)} · Selecionar para Traits</small></button>`;
     const inTeam=teamSet.has(unit.uid);
     const sellable=allowSell&&!inTeam&&!unit.locked;
     const price=SALE_PRICES[c.tier-1]??0;
@@ -1205,11 +1306,15 @@ function expeditionPlaying(){
 function advanceExpeditionAutomatically(now){
   const run=state.expedition?.run;
   if(!autoExpedition||tab!=='modos'||mode!=='expedition'||document.hidden||!document.hasFocus()||
-    requestingExpedition||expeditionPlaying()||!community.ready()||document.querySelector('dialog[open]')){
+    requestingExpedition||expeditionPlaying()||!community.ready()||primeLoading||document.querySelector('dialog[open]')){
     expeditionAdvanceAt=0;
     return;
   }
-  if(run?.status!=='camp'||run.floor%CAMP_INTERVAL===0)return;
+  if(run?.status!=='camp'||viewingRun?.sequence!==run.replay?.sequence||!duel?.result||
+    (run.floor%CAMP_INTERVAL===0&&!preferences.expeditionResultOnly)){
+    expeditionAdvanceAt=0;
+    return;
+  }
   if(!expeditionAdvanceAt)expeditionAdvanceAt=now+2500;
   if(now>=expeditionAdvanceAt)void expeditionCommand('expeditionFight');
 }
@@ -1225,7 +1330,7 @@ async function expeditionCommand(type,index){
     const ok=await transaction({type,index,floor,difficulty:expeditionDifficulty,sequence:progress?.sequence??0});
     if(account!==community.generation())return;
     if(!ok){autoExpedition=false;note('A Expedição mudou ou a ação está indisponível. Confira o estado da tentativa.');return;}
-    if(type==='expeditionFight'&&tab==='modos'&&mode==='expedition')watchRun(state.expedition.run.replay);
+    if(type==='expeditionFight'&&tab==='modos'&&mode==='expedition')$('#mode-fight')?.scrollIntoView({block:'start'});
     if(type==='expeditionStart'){
       savedFights.delete('expedition');
       if(fightContext==='expedition'){duel=null;viewingRun=null;}
@@ -1239,8 +1344,32 @@ async function expeditionCommand(type,index){
     }
   }
 }
+function expeditionSaleLabel({gold,essence}){
+  return 'Vendido automaticamente · +'+int.format(gold)+' ouro'+(essence?' · +'+int.format(essence)+' Essência':'');
+}
+function expeditionRecruitCards(recruits){
+  return recruits.flatMap(({unit,floor,sale})=>{
+    const card=CHARACTERS[unit.id];
+    if(!card)return [];
+    return [`<li style="--tone:${COLORS[card.color]}">${img(spriteFor(unit))}<strong>${unitLabel(unit)}</strong><small>${floor?'Encontro '+floor+' · ':''}${TIERS[card.tier-1]}${unit.serial?' · '+serial(unit):''}${unit.trait?' · '+esc(unit.trait):''}</small>${sale?'<small>'+expeditionSaleLabel(sale)+'</small>':''}</li>`];
+  }).join('')||'<li>Nenhum personagem recrutado nesta tentativa.</li>';
+}
+function showExpeditionReport(run,manual=false){
+  const dialog=$('#expedition-report');
+  if(!run||!['lost','complete'].includes(run.status)||expeditionPlaying()||requestingExpedition||
+    document.hidden||(!manual&&expeditionReportSeen===run.replay?.sequence)||
+    document.querySelector('dialog[open]'))return;
+  expeditionReportSeen=run.replay?.sequence;
+  const recruits=run.recruits??[],sold=recruits.filter(entry=>entry.sale).length;
+  $('#expedition-report-status').textContent=(run.status==='complete'?'Vitória · Expedição concluída':'Derrota · Encontro '+run.floor)
+    +' · '+(recruits.length-sold)+' mantido(s)'+(sold?' · '+sold+' vendido(s)':'');
+  $('#expedition-report-recruits').innerHTML=expeditionRecruitCards(recruits);
+  dialog.showModal();
+}
 function renderExpedition(){
   const progress=state.expedition,run=progress?.run;
+  if(run?.replay&&run.replay.sequence!==viewingRun?.sequence&&!expeditionPlaying())loadExpeditionResult(run.replay);
+  else if(!run?.replay&&viewingRun?.expedition){duel=null;viewingRun=null;}
   const active=run?.status==='camp'||run?.status==='ready';
   const playing=duel?.result===null;
   const blocked=playing||requestingExpedition||!community.ready();
@@ -1260,9 +1389,9 @@ function renderExpedition(){
     return '<li><span>'+f.name+' · '+int.format(hp)+' / '+int.format(f.hp)+' PV</span>'+
       (camp?'<button class="ghost" data-expedition-rest="'+i+'" '+(blocked||run.health[i]>=1?'disabled':'')+'>'+(hp?'Curar':'Reviver')+'</button>':'')+'</li>';
   }).join('')+'</ul>':'';
-  const reward=run?.replay?.recruit;
+  const reward=run?.replay?.recruit,sale=run?.replay?.sale;
   const result=run?.replay?.result==='Vitória'
-    ? (reward&&CHARACTERS[reward.id]?'<p role="status">Recrutado · <strong>'+CHARACTERS[reward.id].name+(reward.shiny?' · Shiny':'')+'</strong></p>':'')
+    ? (reward&&CHARACTERS[reward.id]?'<p role="status"><strong>'+CHARACTERS[reward.id].name+(reward.shiny?' · Shiny':'')+'</strong> · '+(sale?expeditionSaleLabel(sale):'Recrutado')+'</p>':'')
     :run?.status==='lost'?'<p role="status">Tentativa encerrada no encontro '+run.floor+'.</p>':'';
   const status=run?.status==='complete'?'<p role="status">Expedição concluída · '+EXPEDITION_FLOORS+'/'+EXPEDITION_FLOORS+' encontros.</p>':
     run?.status==='left'?'<p role="status">Tentativa abandonada.</p>':'';
@@ -1271,19 +1400,35 @@ function renderExpedition(){
     '<button class="primary" data-expedition-command="expeditionStart" '+(blocked||locked||!ready||remaining<=0?'disabled':'')+'>Iniciar tentativa</button>';
   const autoControl=active?'<button id="expedition-auto" class="ghost" aria-pressed="'+autoExpedition+'">'+
     (autoExpedition?'Pausar entre encontros':'Ativar avanço automático')+'</button>':'';
+  const resultOnlyControl='<label><input type="checkbox" data-pref="expeditionResultOnly" '+
+    (preferences.expeditionResultOnly?'checked':'')+'> Pular automaticamente para o resultado</label>';
+  const report=run&&['lost','complete'].includes(run.status)&&!playing?
+    '<button type="button" id="expedition-report-open" class="ghost">Ver resumo da tentativa</button>':'';
   const replay=run?.replay&&!playing?'<button id="expedition-replay" class="ghost" '+(blocked?'disabled':'')+'>Rever último encontro</button>':'';
-  const campHint=camp&&!playing?'<p class="caption">Acampamento · escolha um aliado para curar '+percent.format(CAMP_HEAL)+' dos PV máximos ou reviver com '+percent.format(CAMP_REVIVE)+' dos PV. Inicie a próxima luta quando estiver pronto.</p>':'';
+  const campHint=camp&&!playing?'<p class="caption">'+(autoExpedition&&preferences.expeditionResultOnly
+    ?'Acampamento · a próxima luta começa automaticamente. Pause o avanço para curar ou reviver.'
+    :'Acampamento · escolha um aliado para curar '+percent.format(CAMP_HEAL)+' dos PV máximos ou reviver com '+percent.format(CAMP_REVIVE)+' dos PV. Inicie a próxima luta quando estiver pronto.')+'</p>':'';
   const info=$('#mode-info');
-  const html='<article class="card"><h2>Expedição</h2><p class="caption">Até '+EXPEDITION_FLOORS+' encontros · um recruta a cada vitória. Termine o combate em até 90 s eliminando a equipe inimiga. A formação e as Traits ficam registradas ao iniciar.</p>'+
+  const html='<article class="card"><h2>Expedição</h2><p class="caption">Até '+EXPEDITION_FLOORS+' encontros · um recruta a cada vitória. Elimine a equipe inimiga em até 90 s. Contra chefes, o tempo esgotado é decidido pelo percentual médio de PV restantes. A formação e as Traits ficam registradas ao iniciar.</p>'+
     '<p class="caption">Após uma vitória, sobreviventes recuperam '+percent.format(PASSIVE_HEAL)+' dos PV máximos. Você pode sair do jogo e voltar entre os encontros. As tentativas renovam às 12h de Brasília.</p>'+
     (!community.ready()?'<p>Entre na sua conta para jogar.</p>':locked?'<p>Libera ao chegar ao mundo 10.</p>':!ready&&!active?'<p>Prepare a formação e aguarde a recuperação para entrar.</p>':'')+
     '<label>Dificuldade <select id="expedition-difficulty" '+(active||requestingExpedition?'disabled':'')+'>'+variants+'</select></label>'+
-    (playing||requestingExpedition?'':status+result+campHint+party)+controls+' '+autoControl+' '+replay+
-    '<p>Sorte do encontro '+floor+' · <strong>'+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(luckMultiplier(floor,difficulty))+'×</strong></p></article>';
+    (playing||requestingExpedition?'':status+result+campHint+party)+
+    '<div class="expedition-controls">'+controls+' '+autoControl+' '+resultOnlyControl+' '+replay+' '+report+'</div>'+
+    '<p>'+(active?'Sorte do encontro '+floor:'Sorte inicial da dificuldade')+' · <strong>'+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(luckMultiplier(floor,difficulty))+'×</strong></p></article>';
   if(info.lastContent!==html){info.innerHTML=html;info.lastContent=html;}
   const fight=$('#mode-fight');
-  if(viewingRun?.expedition)duelPanel(fight,true);else fight.replaceChildren();
-  fight.querySelector('.tower-followup')?.remove();
+  if(!fight.classList.contains('expedition-layout')){
+    fight.classList.add('expedition-layout');
+    fight.innerHTML='<div class="expedition-arena"></div><aside class="card expedition-recruits"><h3>Recompensas da tentativa</h3><ul class="expedition-recruit-list"></ul></aside>';
+  }
+  const arena=fight.querySelector('.expedition-arena');
+  if(viewingRun?.expedition)duelPanel(arena,true);else arena.replaceChildren();
+  const list=fight.querySelector('.expedition-recruits ul');
+  const recruits=(run?.recruits??[]).filter(entry=>!playing||entry.sequence<viewingRun?.sequence);
+  const recruitsHTML=expeditionRecruitCards(recruits);
+  if(list.innerHTML!==recruitsHTML)list.innerHTML=recruitsHTML;
+  if(!playing)showExpeditionReport(run);
 }
 function renderModes(panel){
   if(!panel.querySelector('#modes-nav')){
@@ -1291,15 +1436,19 @@ function renderModes(panel){
   }
   for(const button of panel.querySelectorAll('[data-game-mode]'))button.setAttribute('aria-pressed',button.dataset.gameMode===mode);
   if(mode==='expedition'){renderExpedition();return;}
-  const daily=raidInfo(),wt=weeklyTowerToday(gameNow()),next=(state.towerCleared??0)+1;
+  const now=gameNow();
+  const daily=raidInfo(),wt=weeklyTowerToday(now),next=(state.towerCleared??0)+1;
   const used=state.raid?.day===daily.day?state.raid.attempts:0;
   const bestToday=used?state.raid.bestDamage:0;
   const claimedToday=state.raid?.day===daily.day&&Array.isArray(state.raid.claimed)?raidClaims(state.raid.claimed):[];
-  const ready=state.team.some(uid=>readyAt(state,uid)<=gameNow());
+  const ready=state.team.some(uid=>readyAt(state,uid)<=now);
   const playing=duel?.result===null,locked=(state.unlocked??0)<9,weeklyLocked=(state.unlocked??0)<5;
   const dayRaid=mode==='raid',isWeekly=mode==='weeklyTower';
-  const canReplay=state.ballRun&&(dayRaid?state.ballRun.raid:isWeekly?state.ballRun.weekly:(!state.ballRun.raid&&!state.ballRun.weekly))&&!playing;
+  const canReplay=state.ballRun&&(dayRaid?state.ballRun.raid:isWeekly?state.ballRun.weekly:(!state.ballRun.raid&&!state.ballRun.weekly))&&!playing&&!requestingRun;
   const autoControl=`<button type="button" class="ghost auto-tower" data-auto-tower aria-pressed="${autoTower}" ${locked?'disabled':''}>Avanço automático · ${autoTower?'ligado':'desligado'}</button>`;
+  const towerControls=autoControl+
+    ` <label><input type="checkbox" data-tower-result-only ${preferences.towerResultOnly?'checked':''}> Pular automaticamente para o resultado</label>`;
+  const towerReady=canStartTower(next,now);
   let content;
   if(dayRaid){
     const kit=bossKits[daily.boss.arenaKind];
@@ -1357,54 +1506,95 @@ function renderModes(panel){
     }).join('');
     content=`<article class="card"><h2>Torre infinita</h2><p class="caption">1 token por andar (2 a cada 5 andares; 3 tokens + Essência de Despertar a cada 10 andares com Chefes Transcendentes).</p>
       <p><span class="affix-pill">Afixo do andar ${next}: <b>${curAffix.name}</b> — ${curAffix.desc}</span></p>
-      <button class="primary" data-action="tower" ${locked||playing||!ready||requestingRun||state.towerQueued||state.pending?.towerFloor?'disabled':''}>${locked?'Libera no mundo 10':'Desafiar andar '+next}</button> ${autoControl}<ol class="floor-list">${rows}</ol><nav class="floor-nav" aria-label="Percorrer andares"><button class="ghost" data-floor-page="${Math.max(1,start-6)}" ${start===1?'disabled':''}>Anteriores</button><button class="ghost" data-floor-page="current">Andar atual</button><button class="ghost" data-floor-page="${start+6}">Próximos</button></nav></article>`;
+      <div class="tower-followup"><button type="button" class="primary" data-tower-floor="${next}" ${towerReady?'':'disabled'}>${locked?'Libera no mundo 10':'Desafiar andar '+next}</button> ${towerControls}</div><ol class="floor-list">${rows}</ol><nav class="floor-nav" aria-label="Percorrer andares"><button class="ghost" data-floor-page="${Math.max(1,start-6)}" ${start===1?'disabled':''}>Anteriores</button><button class="ghost" data-floor-page="current">Andar atual</button><button class="ghost" data-floor-page="${start+6}">Próximos</button></nav></article>`;
   }
   if(canReplay)content+='<button id="ball-replay" class="ghost">Rever último desafio</button>';
   const info=$('#mode-info');
   if(info.lastContent!==content){info.innerHTML=content;info.lastContent=content;}
-  const fight=$('#mode-fight');if(viewingRun)duelPanel(fight,true);else fight.replaceChildren();
+  const fight=$('#mode-fight');if(fight.classList.contains('expedition-layout')){fight.classList.remove('expedition-layout');fight.replaceChildren();}
+  if(viewingRun)duelPanel(fight,true);else fight.replaceChildren();
   if(!dayRaid&&!isWeekly&&viewingRun){
     let controls=fight.querySelector('.tower-followup');
     if(!controls){controls=document.createElement('div');controls.className='tower-followup';fight.append(controls);}
     const victory=towerVictory();
-    const advance= victory?`<button class="primary" id="tower-next" ${requestingRun||!ready?'disabled':''}>Ir para o próximo andar · ${next}</button>`:'';
-    const status=autoTower&&victory?'Aguardando o próximo andar e a recuperação da formação.':
+    const advance=victory?`<button type="button" class="primary" data-tower-floor="${next}" ${towerReady?'':'disabled'}>Ir para o próximo andar · ${next}</button>`:'';
+    const status=autoTower&&victory?(now<towerAdvanceAt?'Próximo andar em instantes.':'Aguardando a recuperação da formação.'):
       duel?.result&&viewingRun.result!=='Vitória'?'Subida encerrada no andar '+viewingRun.floor+'.':'';
     const html=advance+autoControl+(status?'<p class="caption" role="status">'+status+'</p>':'');
     if(controls.lastContent!==html){controls.innerHTML=html;controls.lastContent=html;}
   }else fight.querySelector('.tower-followup')?.remove();
 }
 const itemReroll={uid:null,slot:0,catalyst:false,lockTrait:null};
-let itemRollBusy=false,rerollProtectionOpen=false;
+let choosingTraitUnit=false,itemRollBusy=false,rerollProtectionDraft=null,rerollProtectionSaving=false;
+function chooseRerollUnit(uid){
+  const unit=copy(uid);
+  if(!unit)return;
+  Object.assign(itemReroll,{uid,slot:unit.activeSlot??0,lockTrait:null});
+  choosingTraitUnit=false;
+  tab='itens';history.replaceState(null,'','#itens');renderPanel();
+}
+function traitProtectionDirty(){
+  const saved=state.rerollProtection??[];
+  return rerollProtectionDraft!==null&&
+    (rerollProtectionDraft.size!==saved.length||saved.some(name=>!rerollProtectionDraft.has(name)));
+}
+function renderTraitCatalog(){
+  const tiers=Map.groupBy(TRAITS,trait=>trait.tier);
+  return `<aside class="card traits-catalog" aria-labelledby="traits-catalog-title">
+    <h2 id="traits-catalog-title">Tabela de Traits</h2>
+    <p class="caption">Marque as Traits que devem pedir confirmação antes de serem substituídas.</p>
+    <div class="trait-protection-controls">
+      <button type="button" class="primary" data-save-reroll-protection>Salvar proteção</button>
+      <button type="button" class="ghost" data-reset-reroll-protection>Desfazer</button>
+      <small id="trait-protection-status" role="status"></small>
+    </div>
+    <table><thead><tr><th scope="col">Trait e efeitos</th><th scope="col">Proteger</th></tr></thead>
+    ${[...tiers.entries()].reverse().map(([tier,traits])=>`<tbody>
+      <tr class="traits-rarity-row"><th colspan="2" scope="rowgroup"><span class="rar-name rarity-${tier}">${esc(traits[0].rarity)}</span></th></tr>
+      ${traits.map(trait=>`<tr><th scope="row"><span class="rar-name rarity-${tier}">${esc(trait.name)}</span><span class="trait-buffs">${traitEffects(trait).map(effect=>`<small>${esc(effect)}</small>`).join('')}</span></th>
+        <td><input type="checkbox" data-protect-trait value="${esc(trait.name)}" aria-label="Proteger ${esc(trait.name)}"></td></tr>`).join('')}
+    </tbody>`).join('')}</table></aside>`;
+}
+function updateTraitProtection(panel){
+  if(!panel)return;
+  const choices=rerollProtectionDraft??new Set(state.rerollProtection??[]);
+  const dirty=traitProtectionDirty();
+  for(const input of panel.querySelectorAll('[data-protect-trait]')){
+    input.checked=choices.has(input.value);
+    input.disabled=rerollProtectionSaving;
+  }
+  panel.querySelector('[data-save-reroll-protection]').disabled=!dirty||rerollProtectionSaving;
+  panel.querySelector('[data-reset-reroll-protection]').disabled=!dirty||rerollProtectionSaving;
+  panel.querySelector('#trait-protection-status').textContent=rerollProtectionSaving?'Salvando…':
+    dirty?'Alterações pendentes':choices.size+' protegida(s)';
+  const roll=panel.querySelector('[data-item-reroll]');
+  roll.disabled=!copy(itemReroll.uid)||itemRollBusy||dirty||rerollProtectionSaving||!(state.traitItems>0);
+  roll.title=dirty?'Salve ou desfaça a proteção antes de rolar.':'';
+}
 function renderItemReroll(){
-  const unit=copy(itemReroll.uid)??state.collection[0];
-  if(!unit)return '<article class="card"><h2>Rolar Traits</h2><p>Recrute um personagem para começar.</p></article>';
-  itemReroll.uid=unit.uid;
-  const {slot}=itemReroll;
-  const names=slotTraits(unit,slot),protection=state.rerollProtection??[];
+  const unit=copy(itemReroll.uid);
+  const tokens=`<p class="caption">${int.format(state.traitItems??0)} tokens · Garantia Mítica+ ${state.traitPity??0}/${TRAIT_PITY_LIMIT}</p>`;
+  const choose=`<button type="button" class="ghost" data-choose-reroll-unit>${unit?'Trocar personagem':'Escolher na Coleção'}</button>`;
+  if(!unit)return `<article class="card"><h2>Rolar Traits</h2>${tokens}${choose}
+    <button type="button" class="primary" data-item-reroll disabled>Rolar · 1 token</button></article>`;
+  const {slot}=itemReroll,names=slotTraits(unit,slot);
   if(!names.includes(itemReroll.lockTrait)||(state.items?.traitLock??0)<1)itemReroll.lockTrait=null;
   if((state.items?.catalyst??0)<1)itemReroll.catalyst=false;
   return `<article class="card"><h2>Rolar Traits</h2>
-    <div class="inline-fields">
-      <label>Personagem <select id="item-reroll-unit">${state.collection.map(u=>`<option value="${esc(u.uid)}" ${u.uid===unit.uid?'selected':''}>${esc(CHARACTERS[u.id]?.name??'Personagem')} ${serial(u)}${u.shiny?' ✦':''}</option>`).join('')}</select></label>
-      <label>Slot <select id="item-reroll-slot">${[0,1].map(n=>`<option value="${n}" ${n===slot?'selected':''}>${'AB'[n]}${n===(unit.activeSlot??0)?' · equipado':''}</option>`).join('')}</select></label>
-    </div>
-    <p>Traits atuais · <b>${names.join(' + ')||'Vazio'}</b></p>
-    <p class="caption">${int.format(state.traitItems??0)} tokens · Garantia Mítica+ ${state.traitPity??0}/${TRAIT_PITY_LIMIT}</p>
+    <div class="trait-reroll-member">${unitSummary(unit)}${choose}</div>
+    <label>Slot <select id="item-reroll-slot">${[0,1].map(n=>`<option value="${n}" ${n===slot?'selected':''}>${'AB'[n]}${n===(unit.activeSlot??0)?' · equipado':''}</option>`).join('')}</select></label>
+    <p>Traits atuais · <b>${names.map(esc).join(' + ')||'Vazio'}</b></p>
+    ${tokens}
     <div class="reroll-opts">
       <label><input id="item-reroll-catalyst" type="checkbox" ${itemReroll.catalyst?'checked':''} ${(state.items?.catalyst??0)<1?'disabled':''}> Usar Catalisador (${state.items?.catalyst??0})</label>
       <label>Selo de Trava (${state.items?.traitLock??0}) <select id="item-reroll-lock" ${!names.length||(state.items?.traitLock??0)<1?'disabled':''}><option value="">Sem selo</option>${names.map(t=>`<option ${t===itemReroll.lockTrait?'selected':''}>${esc(t)}</option>`).join('')}</select></label>
     </div>
-    <button type="button" class="primary" data-item-reroll ${itemRollBusy||!(state.traitItems>0)?'disabled':''}>Rolar · 1 token</button>
-    <details id="reroll-protection" ${rerollProtectionOpen?'open':''}><summary>Traits que pedem confirmação</summary>
-      <p class="caption">Você só confirma quando a rolagem puder substituir uma Trait marcada. O Selo preserva a Trait que você travou.</p>
-      <div class="reroll-opts">${TRAITS.map(t=>`<label><input type="checkbox" data-protect-trait value="${esc(t.name)}" ${protection.includes(t.name)?'checked':''}> ${esc(t.name)}</label>`).join('')}</div>
-      <button type="button" class="ghost" data-save-reroll-protection>Salvar proteção</button>
-    </details></article>`;
+    <button type="button" class="primary" data-item-reroll>Rolar · 1 token</button>
+    </article>`;
 }
 async function rerollFromItems(){
   const {uid,slot,catalyst:useCatalyst,lockTrait}=itemReroll,unit=copy(uid);
-  if(itemRollBusy||!unit||!(state.traitItems>0))return;
+  if(itemRollBusy||rerollProtectionSaving||traitProtectionDirty()||!unit||!(state.traitItems>0))return;
   const confirmedTraits=protectedRerollTraits(state,unit,slot,lockTrait);
   if(confirmedTraits.length&&!confirm('Substituir '+confirmedTraits.join(' + ')+' no slot '+('AB'[slot])+'?'))return;
   itemRollBusy=true;
@@ -1418,17 +1608,17 @@ async function rerollFromItems(){
   }
 }
 document.addEventListener('change',event=>{
-  const {id,value,checked}=event.target;
-  if(id==='item-reroll-unit'){itemReroll.uid=value;itemReroll.lockTrait=null;}
-  else if(id==='item-reroll-slot'){itemReroll.slot=Number(value);itemReroll.lockTrait=null;}
-  else if(id==='item-reroll-lock')itemReroll.lockTrait=value||null;
+  const input=event.target,{id,value,checked}=input;
+  if(input.hasAttribute('data-protect-trait')){
+    rerollProtectionDraft??=new Set(state.rerollProtection??[]);
+    if(checked)rerollProtectionDraft.add(value);else rerollProtectionDraft.delete(value);
+    if(!traitProtectionDirty())rerollProtectionDraft=null;
+    updateTraitProtection($('#trait-items-layout'));
+  }else if(id==='item-reroll-slot'){
+    itemReroll.slot=Number(value);itemReroll.lockTrait=null;renderPanel();
+  }else if(id==='item-reroll-lock')itemReroll.lockTrait=value||null;
   else if(id==='item-reroll-catalyst')itemReroll.catalyst=checked;
-  else return;
-  if(id==='item-reroll-unit'||id==='item-reroll-slot')renderPanel();
 });
-document.addEventListener('toggle',event=>{
-  if(event.target.id==='reroll-protection')rerollProtectionOpen=event.target.open;
-},true);
 
 function enemyPortrait(sprite,name){return `<span class="enemy-portrait"><img src="${spriteURL(sprite)}" alt="${name}"></span>`;}
 function renderPanel(){
@@ -1477,13 +1667,22 @@ function renderPanel(){
       {name:'Tomo de XP',qty:it.xpTome??0,desc:'Concede +250.000 XP instantâneo na ficha de qualquer personagem.',action:'<button class="ghost" data-tab="colecao">Usar na ficha</button>'},
       {name:'Elixir de Recuperação',qty:it.elixir??0,desc:'Zera imediatamente o tempo de recuperação da equipe.',action:`<button type="button" class="primary" id="use-elixir" ${(it.elixir??0)<1||!hasRec?'disabled':''}>${hasRec?'Usar Elixir agora':'Equipe recuperada'}</button>`},
     ];
-    panel.innerHTML=`${renderItemReroll()}<article class="card" style="margin-top:14px"><h2>Inventário de Itens</h2><p class="caption">Itens consumíveis usados na ficha do personagem ou para acelerar o endgame.</p>
+    const inventory=`<article class="card" style="margin-top:14px"><h2>Inventário de Itens</h2><p class="caption">Itens consumíveis usados na ficha do personagem ou para acelerar o endgame.</p>
       <div class="items-grid">${inv.map(x=>`<div class="item-box"><header><h3>${x.name}</h3><span class="item-qty">×${int.format(x.qty)}</span></header><p class="caption">${x.desc}</p>${x.action}</div>`).join('')}</div></article>
       <article class="card" style="margin-top:14px"><h2>Mercado Semanal de Ouro</h2><p class="caption">Troque ouro excedente por recursos de endgame. Estoque renova toda segunda às 12h · Saldo: <b>${int.format(state.gold)} ouro</b>.</p>
       <div class="shop-grid">${GOLD_SHOP.map(item=>{
         const bought=boughtMap[item.id]??0,price=goldShopPrice(item,bought),soldOut=bought>=item.limit;
         return `<div class="shop-row"><header><h4>${item.name}</h4><small>${bought}/${item.limit} sem.</small></header><p class="caption">${item.desc}</p><button type="button" class="primary" data-gold-buy="${item.id}" ${soldOut||state.gold<price?'disabled':''}>${soldOut?'Esgotado esta semana':int.format(price)+' ouro'}</button></div>`;
       }).join('')}</div></article>`;
+    if(!panel.querySelector('#trait-items-layout')){
+      panel.innerHTML=`<div id="trait-items-layout">${renderTraitCatalog()}<div class="items-main">
+        <div id="trait-reroll-controls"></div><div id="items-inventory"></div></div></div>`;
+    }
+    const controls=$('#trait-reroll-controls'),items=$('#items-inventory');
+    const rerollHTML=renderItemReroll();
+    if(controls.lastContent!==rerollHTML){controls.innerHTML=rerollHTML;controls.lastContent=rerollHTML;}
+    if(items.lastContent!==inventory){items.innerHTML=inventory;items.lastContent=inventory;}
+    updateTraitProtection($('#trait-items-layout'));
     return;
   }
   if(tab==='exploracao'){
@@ -1535,6 +1734,12 @@ function renderPanel(){
 <section class="rarity-sale" id="rarity-sale" aria-labelledby="rarity-sale-title"><h3 id="rarity-sale-title">Venda por raridade</h3><div class="rarity-sale-tiers">${rarities.map((name,i)=>`<label class="rarity-sale-tier"><input type="checkbox" data-sale-tier="${i+1}" ${raritySale.tiers.includes(i+1)?'checked':''}> <span class="rar-name rarity-${i+1}">${name}</span> <small data-sale-count="${i+1}"></small></label>`).join('')}</div><div class="bulk-tools"><label><input type="checkbox" data-sale-opt="keepBest" ${raritySale.keepBest?'checked':''}> Manter a melhor cópia de cada personagem</label><label><input type="checkbox" data-sale-opt="keepShiny" ${raritySale.keepShiny?'checked':''}> Manter Shinies</label><label>Proteger traits <select id="sale-trait">${[[1,'Qualquer trait'],[3,'Rara ou melhor'],[4,'Épica ou melhor'],[5,'Mítica ou melhor'],[TIERS.length+1,'Não proteger']].map(([v,l])=>`<option value="${v}" ${raritySale.minTraitTier===v?'selected':''}>${l}</option>`).join('')}</select></label></div><p class="caption">Titulares, cópias trancadas, despertadas (★) e salvas em presets nunca entram na venda.</p><button class="primary" id="rarity-sell" disabled>Escolha as raridades</button></section>
     <div class="bulk-tools"><label><input type="checkbox" id="col-locked" ${colFilter.locked?'checked':''}> Trancadas</label><label>Venda em lote <select id="bulk-mode"><option value="plain">Duplicatas sem trait</option><option value="common" ${bulkCommon?'selected':''}>Incluir trait Comum/Incomum</option></select></label><button class="ghost" id="bulk-sell">Revisar lote</button></div><p class="caption">A venda em lote considera toda a coleção, até 200 cópias por vez. A melhor cópia de cada personagem, os Shiny, os titulares e as cópias trancadas ficam protegidos.</p>
     <div class="collection-grid" id="collection-list"></div></article>`;
+    }
+    const collection=panel.querySelector('.collection-filters')?.parentElement;
+    collection?.classList.toggle('choosing-trait-unit',choosingTraitUnit);
+    if(collection&&!collection.querySelector('#trait-unit-picker-title')){
+      collection.querySelector('.swap').insertAdjacentHTML('afterend',
+        '<div id="trait-unit-picker-title" class="trait-unit-picker-title"><p>Selecione um personagem para rolar Traits.</p><button class="ghost" type="button" data-cancel-reroll-unit>Voltar aos Itens</button></div>');
     }
     renderCollectionGrid();
   }else if(tab==='guia'){
@@ -1709,7 +1914,7 @@ document.addEventListener('click',e=>{
   if(b.id==='import-save')$('#save-file').click();
   if(b.dataset.gameMode){mode=b.dataset.gameMode;renderPanel();return;}
   if(b.dataset.floorPage){floorPage=b.dataset.floorPage==='current'?null:Number(b.dataset.floorPage);renderPanel();return;}
-  if(b.dataset.tab){tab=b.dataset.tab;pickSlot=null;history.replaceState(null,'',`#${tab}`);renderPanel();return;}
+  if(b.dataset.tab){choosingTraitUnit=false;tab=b.dataset.tab;pickSlot=null;history.replaceState(null,'',`#${tab}`);renderPanel();return;}
   if(b.dataset.nen){const u=copy(b.dataset.nen);if(u)void transaction({type:'nen',uid:u.uid,enabled:!u.nen});}
   if(b.dataset.color||['ataque','defesa'].includes(b.dataset.mode)){
     if(b.dataset.color)chartColor=b.dataset.color;else chartMode=b.dataset.mode;
@@ -1812,38 +2017,55 @@ document.addEventListener('click',e=>{
   if(b.id==='expedition-auto'){autoExpedition=!autoExpedition;expeditionAdvanceAt=0;renderPanel();return;}
   if(b.dataset.expeditionCommand){void expeditionCommand(b.dataset.expeditionCommand);return;}
   if(b.dataset.expeditionRest!==undefined){void expeditionCommand('expeditionRest',Number(b.dataset.expeditionRest));return;}
+  if(b.id==='expedition-report-open'){showExpeditionReport(state.expedition?.run,true);return;}
   if(b.id==='expedition-replay'&&state.expedition?.run?.replay&&duel?.result!==null){watchRun(state.expedition.run.replay);return;}
-  if(b.dataset.action==='tower')void enterChallenge('tower');
+  if(b.dataset.towerFloor!==undefined){void enterChallenge('tower',Number(b.dataset.towerFloor));return;}
   if(b.dataset.action==='weeklyTower')void enterChallenge('weeklyTower');
   if(b.id==='raid-start')void enterChallenge('raid');
-  if(b.id==='ball-replay'&&state.ballRun&&duel?.result!==null){
-    if(!state.ballRun.raid){autoTower=false;liveTowerSequence=null;towerAdvanceAt=0;}
-    watchRun(state.ballRun);
+  if(b.id==='ball-replay'&&state.ballRun&&duel?.result!==null&&!requestingRun){
+    watchRun(state.ballRun);return;
   }
   if(b.hasAttribute('data-auto-tower')){
-    autoTower=!autoTower;towerAdvanceAt=0;renderPanel();
+    autoTower=!autoTower;renderPanel();return;
   }
-  if(b.id==='tower-next'&&towerVictory())void enterChallenge('tower');
   if(b.id==='duel-skip'&&duel?.result===null){
-    if(viewingRun)replayRules(viewingRun).finishDuel(duel);
+    if(viewingRun?.expedition){previewExpeditionArena();renderPanel();return;}
+    if(viewingRun&&fightContext==='tower')showSavedChallengeResult();
+    else if(viewingRun)replayRules(viewingRun).finishDuel(duel);
     else while(duel.result===null)advanceFriendlyDuel();
     finishTowerPlayback();renderPanel();if(viewingRun?.expedition){showAway();queuePrime();}
     $('#duel-outcome').scrollIntoView({block:'nearest'});
   }
+  if('chooseRerollUnit' in b.dataset){
+    choosingTraitUnit=true;pickSlot=null;tab='colecao';
+    history.replaceState(null,'','#colecao');renderPanel();return;
+  }
+  if('cancelRerollUnit' in b.dataset){
+    choosingTraitUnit=false;tab='itens';
+    history.replaceState(null,'','#itens');renderPanel();return;
+  }
+  if(b.dataset.pickTraitUnit&&choosingTraitUnit){
+    chooseRerollUnit(b.dataset.pickTraitUnit);return;
+  }
   if(b.dataset.openReroll){
-    itemReroll.uid=b.dataset.openReroll;
-    $('#character-profile').close();
-    tab='itens';history.replaceState(null,'','#itens');renderPanel();
-    return;
+    $('#character-profile').close();chooseRerollUnit(b.dataset.openReroll);return;
   }
   if('itemReroll' in b.dataset){
-    void rerollFromItems();
-    return;
+    void rerollFromItems();return;
+  }
+  if('resetRerollProtection' in b.dataset){
+    rerollProtectionDraft=null;updateTraitProtection($('#trait-items-layout'));return;
   }
   if('saveRerollProtection' in b.dataset){
-    const traits=[...document.querySelectorAll('[data-protect-trait]:checked')].map(input=>input.value);
-    rerollProtectionOpen=true;
-    void transaction({type:'setRerollProtection',traits}).then(ok=>{if(ok)note('Proteção de Traits salva.');});
+    if(rerollProtectionSaving||!traitProtectionDirty())return;
+    const generation=community.generation(),traits=[...rerollProtectionDraft];
+    rerollProtectionSaving=true;updateTraitProtection($('#trait-items-layout'));
+    void transaction({type:'setRerollProtection',traits}).then(ok=>{
+      if(community.generation()!==generation)return;
+      rerollProtectionSaving=false;
+      if(ok){rerollProtectionDraft=null;note('Proteção de Traits salva.');}
+      if(tab==='itens')renderPanel();
+    });
     return;
   }
   if(b.dataset.slotAction==='equipTraitSlot'){
@@ -1896,11 +2118,28 @@ document.addEventListener('change',e=>{const target=e.target;
   if(target.id==='sale-trait'){raritySale.minTraitTier=Number(target.value);updateRaritySale();return;}
   if(target.id==='col-locked'){colFilter.locked=target.checked;renderCollectionGrid();return;}
   if(target.id==='col-trait'){colFilter.trait=target.checked;renderCollectionGrid();return;}
+  if(target.hasAttribute('data-tower-result-only')){
+    preferences.towerResultOnly=target.checked;
+    saveDisplayPreferences();
+    if(target.checked&&currentTowerRun()&&duel?.result===null){
+      showSavedChallengeResult();finishTowerPlayback();
+    }
+    renderPanel();return;
+  }
   if(target.dataset.pref){
     preferences[target.dataset.pref]=target.checked;
     document.documentElement.dataset.motion=preferences.motion?'on':'off';
-    try{localStorage.setItem('nexus.display',JSON.stringify(preferences));}catch{note('A preferência de exibição vale nesta sessão. O navegador não conseguiu salvá-la.');}
+    saveDisplayPreferences();
+    if(target.dataset.pref==='expeditionResultOnly'&&expeditionPlaying()){
+      if(target.checked)previewExpeditionArena();
+      else {delete duel.expeditionOpening;frameTime=0;carry=0;}
+      renderPanel();
+    }
   }});
+function saveDisplayPreferences(){
+  try{localStorage.setItem('nexus.display',JSON.stringify(preferences));}
+  catch{note('A preferência de exibição vale nesta sessão. O navegador não conseguiu salvá-la.');}
+}
 document.addEventListener('input',e=>{
   if(e.target.id==='col-search'){colFilter.search=e.target.value;renderCollectionGrid();}
 });
@@ -1929,7 +2168,7 @@ document.addEventListener('pointerup',e=>{
   if(moved)void transaction({type:'position',uid:selected,coords:point(e,field)});else openUnit(selected,marker);
 });
 document.addEventListener('pointercancel',()=>{drag=null;renderPanel();});
-addEventListener('hashchange',()=>{if(validTabs.includes(location.hash.slice(1))){tab=location.hash.slice(1);renderPanel();}});
+addEventListener('hashchange',()=>{if(validTabs.includes(location.hash.slice(1))){tab=location.hash.slice(1);choosingTraitUnit=false;renderPanel();}});
 addEventListener('storage',e=>{if(e.key===saveKey&&!busy&&!community?.active()){state=load()??state;if(!drag)renderPanel();if(profileUid)renderProfile();}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('#install').hidden=false;});
 function readyForUpdate(){
@@ -2021,7 +2260,7 @@ document.addEventListener('change',event=>{
   }
 });
 function queuePrime(){
-  if(!community.ready()||document.hidden||!document.hasFocus()||primeDialog.open||primeLoading||requestingExpedition||expeditionPlaying())return;
+  if(!community.ready()||document.hidden||!document.hasFocus()||primeDialog.open||primeLoading||requestingExpedition||expeditionPlaying()||$('#expedition-report').open)return;
   const playback=fightContext==='expedition'?{duel,viewingRun}:savedFights.get('expedition');
   const rewardInReplay=playback?.duel?.result===null?playback.viewingRun?.recruit?.uid:null;
   if($('#character-profile').open&&!$('#away-dialog').open)return;
@@ -2037,6 +2276,8 @@ function queuePrime(){
   attemptedPrime.add(community.generation()+':'+id);
   void playPrime(id,true,report?.end);
 }
+$('#expedition-report-close').onclick=()=>$('#expedition-report').close();
+$('#expedition-report').addEventListener('close',()=>{showAway();queuePrime();});
 $('#prime-close').onclick=()=>{closePrime();queuePrime();};
 primeDialog.addEventListener('cancel',event=>{event.preventDefault();closePrime();queuePrime();});
 primeVideo.addEventListener('ended',()=>{closePrime();queuePrime();});
@@ -2082,7 +2323,7 @@ setInterval(()=>{
   if(tab==='modos'){
     updateTowerAdvance(now);
     advanceExpeditionAutomatically(now);
-    const nextKey=raidInfo().day+state.team.map(uid=>readyAt(state,uid)<=now).join(',')+requestingRun;
+    const nextKey=raidInfo().day+state.team.map(uid=>readyAt(state,uid)<=now).join(',')+requestingRun+(mode==='tower'&&now<towerAdvanceAt);
     if(modeTickKey!==nextKey){modeTickKey=nextKey;renderModes($('#panel'));}
   }
   if(tab==='formacao')document.querySelectorAll('[data-recovery]').forEach(el=>{

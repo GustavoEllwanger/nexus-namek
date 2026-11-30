@@ -20,7 +20,7 @@ export const DIFFICULTIES=Object.freeze({
   extrema:{name:'Extrema',power:1.27,luck:1.85},
 });
 
-export function luckMultiplier(floor,difficulty){return MULTIPLIERS[floor-1]*DIFFICULTIES[difficulty].luck;}
+export function luckMultiplier(floor,difficulty){return 1+(MULTIPLIERS[floor-1]*DIFFICULTIES[difficulty].luck-1)*.45;}
 
 export function applyExpeditionHealth(match,left){
   for(const [i,fighter] of match.sides[0].team.entries()){
@@ -30,6 +30,6 @@ export function applyExpeditionHealth(match,left){
 }
 
 export function expeditionOutcome(match){
-  return match.sides[1].slot<match.sides[1].team.length?'Derrota':match.result;
+  const enemy=match.sides[1];
+  return enemy.slot===enemy.team.length||enemy.team.some(unit=>unit.bossShieldHp!=null)?match.result:'Derrota';
 }
-

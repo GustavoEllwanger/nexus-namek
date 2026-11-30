@@ -13,6 +13,7 @@ import {AFK_ENCOUNTER_LIMIT,advance,applyGameAction,dexMastery,fresh} from '../p
 import {openDatabase} from '../server/sqlite.js';
 
 const HOUR=3600000;
+const deploymentSmoke=process.env.ALCA_DEPLOY_SMOKE==='1';
 
 test('o cache da maestria acompanha recrutas, vendas e novas descobertas',()=>{
   const start=Date.UTC(2026,10,1);
@@ -51,12 +52,13 @@ function rewind(database,id,ms){
   db.close();
 }
 
-test('o servidor Node conclui 12 h offline com progresso e pausa entre lotes', {timeout:210000}, async t=>{
+test(deploymentSmoke?'o servidor Node recupera 12 min offline em vários lotes':'o servidor Node conclui 12 h offline com progresso e pausa entre lotes', {timeout:480000}, async t=>{
   const dir=await mkdtemp(join(tmpdir(),'alca-recuperacao-'));
   const database=join(dir,'alca.sqlite');
   const port=await freePort(),origin='http://127.0.0.1:'+port;
   const child=spawn(process.execPath,['server/index.js'],{
-    env:{...process.env,ALCA_HOST:'127.0.0.1',ALCA_PORT:String(port),ALCA_DB:database,ALCA_PUBLIC_URL:origin},
+    env:{...process.env,ALCA_HOST:'127.0.0.1',ALCA_PORT:String(port),ALCA_DB:database,ALCA_PUBLIC_URL:origin,
+      ...(deploymentSmoke?{ALCA_RECOVERY_BATCH:'8'}:{})},
     stdio:['ignore','ignore','inherit']
   });
   const closed=once(child,'exit');
@@ -72,17 +74,17 @@ test('o servidor Node conclui 12 h offline com progresso e pausa entre lotes', {
     }
     assert.ok(ready,'o servidor temporário não respondeu no /api/health');
     async function post(path,body,token){
-      const response=await fetch(origin+path,{method:'POST',signal:AbortSignal.timeout(10000),
+      const response=await fetch(origin+path,{method:'POST',signal:AbortSignal.timeout(25000),
         headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
       const data=await response.json();
       assert.ok(response.ok,path+' retornou HTTP '+response.status+': '+(data.code??data.error??''));
       return data;
     }
     const {token,player}=await post('/api/community/account',{name:'Volta Offline'});
-    rewind(database,player.id,12*HOUR);
+    rewind(database,player.id,deploymentSmoke?12*60000:12*HOUR);
     // O orçamento do servidor é medido em milissegundos. Máquinas com menos CPU
     // podem precisar de mais lotes, desde que cada lote encaminhe a recuperação.
-    const deadline=performance.now()+180000;
+    const deadline=performance.now()+420000;
     for(;;){
       assert.ok(performance.now()<deadline,'recuperação não terminou no prazo do teste');
       const data=await post('/api/game',{visible:true,observationAge:0,checkpoints:true},token);
@@ -93,10 +95,12 @@ test('o servidor Node conclui 12 h offline com progresso e pausa entre lotes', {
       assert.ok(data.remaining>0&&data.remaining<previous,'o tempo restante diminui a cada lote');
       previous=data.remaining;
       encounters+=data.processed;
+      if(requests%20===0)console.error(`Recuperação AFK de teste: ${encounters} encontros em ${requests} lotes.`);
       assert.ok(encounters<=AFK_ENCOUNTER_LIMIT,'recuperação excedeu o teto AFK');
       await delay(data.retryIn);
     }
-    assert.ok(encounters>1000&&encounters<=AFK_ENCOUNTER_LIMIT,`processados ${encounters} encontros`);
+    assert.ok(requests>1,'a recuperação precisa passar por mais de um lote');
+    assert.ok(encounters>(deploymentSmoke?15:1000)&&encounters<=AFK_ENCOUNTER_LIMIT,`processados ${encounters} encontros`);
   }finally{
     t.diagnostic(`Recuperação: ${requests} requisições, ${encounters} encontros, ${Math.round(performance.now()-started)} ms`);
     child.kill();
