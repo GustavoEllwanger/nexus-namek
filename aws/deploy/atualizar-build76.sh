@@ -322,7 +322,7 @@ e880fd0d56a542175fead8c0c325e3c4a971166208a76bc6e8128665d26e7bcd  tests/rota-man
 9b8d66be5f48707245142312c540a31da3faa60930731f37fb61f039dfd9ffff  tests/singular.test.mjs
 a840a7a2446b36d00b92dc5b8ed137ad5e9473b0bbfe45bf9c2f82296b73f469  tests/traits-segredos.test.mjs
 9a462441a5d0fda09203a046c71535d85f50e0f0100f76ac80c32b5398d46e98  tests/venda-raridade.test.mjs
-dab6c18e7ba2ad9b7051d98db2390a82c5ecd85c2b5965b6b5daab5abe8fc66d  atualizar-ec2.sh
+47f98c0d61688fe80b40aaa3418976522e3722380e2519cfd13dfb54b73a7da3  atualizar-ec2.sh
 d2069f0ad5d414f7bedb47e475eeabdedab2beae3d53ca114feee632c6e1ab4f  files.txt
 91dc9365e7d365343591eff8ab5d28b2164f400dfa3aa0a8ea3d895d0d331355  COMMIT
 ALCA_PATCH_CHECKSUMS
@@ -340,7 +340,6 @@ PACKAGE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 APP=/opt/alca-rng
 SERVICE=alca-rng
 LOCAL_URL=http://127.0.0.1:4173
-CHECK_USER=${SUDO_USER:-$(id -un)}
 if (( EUID != 0 )); then
   exec sudo -- bash "$PACKAGE/atualizar-ec2.sh" "$MODE"
 fi
@@ -362,6 +361,20 @@ echo "Commit preparado: $(cat COMMIT)"
 PID=$(systemctl show "$SERVICE" -p MainPID --value)
 [[ $PID -gt 0 ]]
 NODE=$(readlink -f "/proc/$PID/exe")
+# Match the running service even when the SSH account cannot read its files.
+read -r SERVICE_UID SERVICE_GID SERVICE_GROUPS < <(awk '
+  /^Uid:/ { uid=$3 }
+  /^Gid:/ { gid=$3 }
+  /^Groups:/ { for(i=2;i<=NF;i++) groups=groups (i==2?"":",") $i }
+  END { print uid, gid, groups }
+' "/proc/$PID/status")
+[[ $SERVICE_UID =~ ^[0-9]+$ && $SERVICE_GID =~ ^[0-9]+$ ]]
+credentials=(--reuid "$SERVICE_UID" --regid "$SERVICE_GID")
+if [[ -n $SERVICE_GROUPS ]]; then
+  credentials+=(--groups "$SERVICE_GROUPS")
+else
+  credentials+=(--clear-groups)
+fi
 [[ $("$NODE" -p "process.versions.node.split('.')[0]") == 24 ]]
 STAGE=$(mktemp -d /opt/.alca-rng-76.XXXXXX)
 changing=0
@@ -386,6 +399,8 @@ trap 'exit 143' TERM HUP
 chmod 0755 "$STAGE"
 cp -al -- "$APP/public" "$APP/server" "$STAGE/"
 cp -a -- tests "$STAGE/"
+find "$STAGE/tests" -type d -exec chmod 0755 {} +
+find "$STAGE/tests" -type f -exec chmod 0644 {} +
 while IFS= read -r relative; do
   [[ $relative =~ ^(public/[a-zA-Z0-9_./-]+|server/[a-zA-Z0-9_./-]+|private/cutscenes/[a-z0-9_-]+\.mp4|private/art/[a-z0-9-]+\.png|package\.json)$ ]]
   [[ $relative != *..* ]]
@@ -402,7 +417,7 @@ done < files.txt
 echo 'Validando a Build 76 com o jogo rodando…'
 (
   cd "$STAGE"
-  runuser -u "$CHECK_USER" -- env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 NODE_OPTIONS=--max-old-space-size=128 \
+  setpriv "${credentials[@]}" env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 NODE_OPTIONS=--max-old-space-size=128 \
     timeout --kill-after=10s 4m "$NODE" --test --test-isolation=none --test-concurrency=1 \
     --test-timeout=60000 tests/*.test.mjs
 )
